@@ -1,0 +1,13 @@
+{
+  "name": "snapin-download-site",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Snapin 内部下载与版本发布页，本地构建，无部署操作。",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/serve.mjs",
+    "check": "node scripts/build.mjs --check"
+  }
+}

@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f7f5" />
+    <meta
+      name="description"
+      content="Snapin，原生 Mac 截图工具。截图标注、贴图、OCR 与 Agent 截图，让工作顺手一点。"
+    />
+    <title>Snapin · 截图，顺手一点。</title>
+    <link rel="icon" href="./assets/app-icon.png" type="image/png" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <svg
+      class="icon-library"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4" />
+      </symbol>
+      <symbol id="i-capture" viewBox="0 0 24 24">
+        <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" />
+        <rect x="8" y="8" width="8" height="8" rx="1" />
+      </symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24">
+        <path d="m9 3 6 0-1 6 4 4v2H6v-2l4-4-1-6ZM12 15v6" />
+      </symbol>
+      <symbol id="i-text" viewBox="0 0 24 24">
+        <path d="M4 8V4h4m8 0h4v4M4 16v4h4m8 0h4v-4M8 8h8m-4 0v9m-3 0h6" />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="m5 19 14-14M7 5h12v12" />
+      </symbol>
+      <symbol id="i-box" viewBox="0 0 24 24">
+        <rect x="4" y="5" width="16" height="14" rx="2" />
+      </symbol>
+      <symbol id="i-type" viewBox="0 0 24 24">
+        <path d="M4 7V4h16v3m-8-3v16m-4 0h8" />
+      </symbol>
+      <symbol id="i-mosaic" viewBox="0 0 24 24">
+        <path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12 4 4L19 6" />
+      </symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24">
+        <path
+          d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z"
+        />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24">
+        <path d="m8 5 7 7-7 7" />
+      </symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24">
+        <rect x="8" y="8" width="12" height="12" rx="2" />
+        <path d="M15 8V4H4v11h4" />
+      </symbol>
+    </svg>
+    <a class="skip-link" href="#main">跳到正文</a>
+    <header class="site-header">
+      <div class="nav-shell">
+        <a class="brand" href="#" aria-label="Snapin 首页"
+          ><img
+            src="./assets/app-icon.png"
+            width="32"
+            height="32"
+            alt=""
+          /><span>Snapin</span></a
+        >
+        <nav aria-label="主导航">
+          <a href="#features">功能</a><a href="#install">安装</a
+          ><a href="#updates">更新</a>
+        </nav>
+        <a
+          class="button button-small"
+          href="./downloads/Snapin-0.12.1.dmg"
+          data-download
+          download
+          >下载 <span aria-hidden="true">↓</span></a
+        >
+      </div>
+    </header>
+    <main id="main">
+      <section class="hero section-shell" aria-labelledby="hero-title">
+        <p class="eyebrow">
+          <span class="tiny-line" aria-hidden="true"></span> 原生 Mac 截图工具
+        </p>
+        <h1 id="hero-title">截图，<span>顺手一点。</span></h1>
+        <p class="hero-copy">
+          截下想要的，贴在眼前。<br
+            class="mobile-break"
+          />识别文字，也只需一瞬。
+        </p>
+        <div class="hero-actions">
+          <a
+            class="button button-primary"
+            href="./downloads/Snapin-0.12.1.dmg"
+            data-download
+            download
+            ><svg class="icon" aria-hidden="true">
+              <use href="#i-download" /></svg
+            >下载 Mac 版</a
+          >
+          <a class="text-link" href="#features"
+            >了解 Snapin <span aria-hidden="true">↗</span></a
+          >
+        </div>
+        <p class="release-meta">
+          <span data-latest-version>v0.12.1</span><span data-architecture>Apple Silicon</span
+          ><span data-minimum-os>macOS 13+</span><span data-latest-size></span>
+        </p>
+
+        <div class="product-demo" data-demo="capture">
+          <div class="demo-tabs" role="tablist" aria-label="功能体验示意">
+            <button
+              id="tab-capture"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="demo-panel"
+              data-mode="capture"
+              tabindex="0"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="#i-capture" /></svg
+              >截图
+            </button>
+            <button
+              id="tab-pin"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="demo-panel"
+              data-mode="pin"
+              tabindex="-1"
+            >
+              <svg class="icon" aria-hidden="true"><use href="#i-pin" /></svg
+              >贴图
+            </button>
+            <button
+              id="tab-ocr"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="demo-panel"
+              data-mode="ocr"
+              tabindex="-1"
+            >
+              <svg class="icon" aria-hidden="true"><use href="#i-text" /></svg
+              >文字识别
+            </button>
+            <button
+              id="tab-agent"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="demo-panel"
+              data-mode="agent"
+              tabindex="-1"
+            >
+              <svg class="icon" aria-hidden="true"><use href="#i-spark" /></svg
+              >Agent
+            </button>
+          </div>
+          <div
+            class="demo-scene"
+            id="demo-panel"
+            role="tabpanel"
+            aria-labelledby="tab-capture"
+            tabindex="0"
+          >
+            <div class="desktop-orbit orbit-one" aria-hidden="true"></div>
+            <div class="desktop-orbit orbit-two" aria-hidden="true"></div>
+            <div class="sample-window">
+              <div class="sample-titlebar">
+                <span class="traffic-lights" aria-hidden="true"
+                  ><i></i><i></i><i></i></span
+                ><span>一页灵感</span
+                ><span class="sample-page-number">01 / NOTES</span>
+              </div>
+              <div class="sample-body">
+                <aside class="sample-sidebar" aria-hidden="true">
+                  <span class="sidebar-heading">工作空间</span
+                  ><span class="sidebar-active">灵感收藏</span
+                  ><span>设计笔记</span><span>待办事项</span>
+                  <div class="sidebar-bottom">
+                    MAKE ROOM<br />FOR GOOD IDEAS.
+                  </div>
+                </aside>
+                <div class="sample-article">
+                  <span class="sample-eyebrow">A LITTLE SPACE TO THINK</span>
+                  <h2>把好想法，<br />留在眼前。</h2>
+                  <p>
+                    偶然看到的一句话，一张值得收藏的图。<br />留下它，然后继续手上的事。
+                  </p>
+                  <div class="sample-rule"></div>
+                  <span class="sample-footnote"
+                    >Less interruption. More inspiration.</span
+                  >
+                </div>
+                <div class="sample-art" aria-hidden="true">
+                  <div class="art-disc"></div>
+                  <span>KEEP<br />IT CLOSE.</span>
+                </div>
+              </div>
+            </div>
+            <div class="capture-selection" aria-hidden="true">
+              <span class="selection-size">640 × 360</span>
+              <div class="selection-toolbar">
+                <svg class="icon"><use href="#i-arrow" /></svg
+                ><svg class="icon"><use href="#i-box" /></svg
+                ><svg class="icon"><use href="#i-type" /></svg
+                ><svg class="icon"><use href="#i-mosaic" /></svg><span></span
+                ><svg class="icon"><use href="#i-pin" /></svg
+                ><svg class="icon"><use href="#i-copy" /></svg
+                ><svg class="icon"><use href="#i-check" /></svg>
+              </div>
+            </div>
+            <div class="pinned-note" aria-hidden="true">
+              <span class="note-label"
+                ><svg class="icon"><use href="#i-pin" /></svg>贴在眼前</span
+              >
+              <p>把好想法，<br />留在眼前。</p>
+              <span class="note-footer">拖动到任何需要它的地方</span>
+            </div>
+            <div class="ocr-result" aria-hidden="true">
+              <svg class="icon"><use href="#i-text" /></svg>
+              <div>
+                <span>识别文字</span>
+                <p>把好想法，留在眼前。</p>
+                <small>文字直接复制，工作不用停下来。</small>
+              </div>
+            </div>
+            <div class="agent-result" aria-hidden="true">
+              <div class="agent-avatar">✳</div>
+              <div>
+                <span>你的 Agent</span>
+                <p>「截下当前窗口，圈出标题。」</p>
+                <small
+                  ><svg class="icon"><use href="#i-check" /></svg>截图 · 标注 ·
+                  返回结果</small
+                >
+              </div>
+            </div>
+          </div>
+          <div class="demo-caption">
+            <p id="demo-description" aria-live="polite">
+              快捷键唤起，框选、标注、复制，一气呵成。
+            </p>
+            <span>功能交互示意</span>
+          </div>
+        </div>
+      </section>
+
+      <section
+        class="features section-shell"
+        id="features"
+        aria-labelledby="features-title"
+      >
+        <div class="section-heading">
+          <p class="eyebrow">恰好够用，恰好顺手</p>
+          <h2 id="features-title">少一点打断。<br />多一点专注。</h2>
+          <p>常用的事，做得更轻一些。</p>
+        </div>
+        <div class="feature-columns">
+          <article>
+            <svg class="feature-icon" aria-hidden="true">
+              <use href="#i-capture" />
+            </svg>
+            <h3>截下来，说明白。</h3>
+            <p>
+              快捷键随时唤起，多屏自由框选。箭头、形状、文字和马赛克，让重点一眼就懂。
+            </p>
+            <div class="feature-detail">
+              <kbd>⌘</kbd><kbd>⇧</kbd><kbd>2</kbd><span>默认截图快捷键</span>
+            </div>
+          </article>
+          <article>
+            <svg class="feature-icon" aria-hidden="true">
+              <use href="#i-pin" />
+            </svg>
+            <h3>贴在眼前，不来回找。</h3>
+            <p>
+              参考图、操作步骤、临时笔记，贴在屏幕上随时看。截完直接贴图，思路连着走。
+            </p>
+            <div class="feature-detail">
+              <kbd>⌘</kbd><kbd>T</kbd><span>截图后直接贴图</span>
+            </div>
+          </article>
+          <article>
+            <svg class="feature-icon" aria-hidden="true">
+              <use href="#i-text" />
+            </svg>
+            <h3>看到的字，拿来就用。</h3>
+            <p>
+              框选屏幕上的文字，本机识别后直接复制。不必再打开一个结果窗口，粘贴就能继续。
+            </p>
+            <div class="feature-detail">
+              <kbd>⌘</kbd><kbd>⇧</kbd><kbd>O</kbd
+              ><span>默认文字识别快捷键</span>
+            </div>
+          </article>
+        </div>
+        <div class="more-features">
+          <span>还有这些顺手的小事</span>
+          <ul>
+            <li>滚动长截图</li>
+            <li>屏幕取色</li>
+            <li>截图历史</li>
+            <li>图片拼接与对比</li>
+            <li>自定义快捷键</li>
+          </ul>
+        </div>
+      </section>
+
+      <section
+        class="agent-section section-shell"
+        id="agent"
+        aria-labelledby="agent-title"
+      >
+        <div class="agent-surface">
+          <div class="agent-copy">
+            <p class="eyebrow">为你，也为你的 Agent</p>
+            <h2 id="agent-title">给 AI 一双眼睛。<br />把结果留在手边。</h2>
+            <p>
+              通过 MCP，让 Agent
+              截图、识别文字、圈出重点，或比较前后变化。需要时，把图片交给你继续编辑。
+            </p>
+            <span class="agent-local">在 Snapin 中开启 Agent 截图后使用</span>
+          </div>
+          <div class="conversation">
+            <div class="conversation-label">
+              <span>你的一句话</span><span aria-hidden="true">↗</span>
+            </div>
+            <p>“截下这个窗口，<br />帮我圈出要看的地方。”</p>
+            <div class="conversation-rule"></div>
+            <div class="conversation-steps">
+              <span
+                ><svg class="icon"><use href="#i-capture" /></svg>截图</span
+              ><i aria-hidden="true">→</i
+              ><span
+                ><svg class="icon"><use href="#i-box" /></svg>标注</span
+              ><i aria-hidden="true">→</i
+              ><span
+                ><svg class="icon"><use href="#i-pin" /></svg>交付</span
+              >
+            </div>
+            <span class="conversation-note"
+              >能力示意 · 需要连接支持 MCP 的客户端</span
+            >
+          </div>
+        </div>
+      </section>
+
+      <section
+        class="install section-shell"
+        id="install"
+        aria-labelledby="install-title"
+      >
+        <div class="section-heading">
+          <p class="eyebrow">开始，不用费力</p>
+          <h2 id="install-title">装好，就顺手。</h2>
+          <p data-system-requirements>适用于 Apple Silicon Mac，macOS 13 或更新版本。</p>
+        </div>
+        <ol class="install-steps">
+          <li>
+            <span class="step-number">01</span>
+            <h3>下载并拖入应用程序</h3>
+            <p>打开 DMG，将 Snapin 拖入「应用程序」文件夹。</p>
+          </li>
+          <li>
+            <span class="step-number">02</span>
+            <h3>允许屏幕录制</h3>
+            <p>首次截图时，按系统提示为 Snapin 开启屏幕录制权限。</p>
+          </li>
+          <li>
+            <span class="step-number">03</span>
+            <h3>从一个快捷键开始</h3>
+            <p>按 <kbd>⌘ ⇧ 2</kbd> 截图。更多功能与快捷键，都在菜单栏里。</p>
+          </li>
+        </ol>
+        <div class="faq">
+          <details>
+            <summary>
+              第一次打开被 macOS 提示拦截，怎么办？<svg
+                class="icon"
+                aria-hidden="true"
+              >
+                <use href="#i-chevron" />
+              </svg>
+            </summary>
+            <p>
+              当前为内部测试版，尚未进行 Apple Developer ID
+              公证。确认安装包来源可信后，按系统提示允许打开；如被阻止，可在「系统设置
+              → 隐私与安全性」中查看相关提示。无需关闭系统安全保护。
+            </p>
+          </details>
+          <details>
+            <summary>
+              以后怎么更新？<svg class="icon" aria-hidden="true">
+                <use href="#i-chevron" />
+              </svg>
+            </summary>
+            <p>
+              在本页下载新版本，退出正在运行的
+              Snapin，再将新版拖入「应用程序」并选择替换。当前采用手动更新，应用内自动更新尚未加入。
+            </p>
+          </details>
+          <details>
+            <summary>
+              截图和识别的文字会上传吗？<svg class="icon" aria-hidden="true">
+                <use href="#i-chevron" />
+              </svg>
+            </summary>
+            <p>
+              截图和文字识别在本机处理。你主动开启 Agent 截图并连接 AI
+              客户端后，客户端会收到授权范围内的图片，后续处理取决于该客户端的设置。
+            </p>
+          </details>
+          <details>
+            <summary>
+              Intel Mac 可以安装吗？<svg class="icon" aria-hidden="true">
+                <use href="#i-chevron" />
+              </svg>
+            </summary>
+            <p>
+              本页提供的安装包面向 Apple Silicon（M 系列芯片）。当前没有提供
+              Intel 版本。
+            </p>
+          </details>
+        </div>
+      </section>
+
+      <section
+        class="updates section-shell"
+        id="updates"
+        aria-labelledby="updates-title"
+      >
+        <div class="updates-heading">
+          <div>
+            <p class="eyebrow">一点点，变得更顺手</p>
+            <h2 id="updates-title">最近更新</h2>
+          </div>
+          <span class="quiet-label">持续打磨，认真修好每个细节。</span>
+        </div>
+        <div id="release-list">
+          <!-- releases:start -->
+          <article class="release-entry">
+            <div class="release-date"><span>2026.10.16</span></div>
+            <div class="release-content">
+              <h3>0.12.1 <span class="version-badge">当前版本</span></h3>
+              <ul>
+                <li>修复长截图快速向上再向下滚动后无法继续捕捉的问题。</li>
+                <li>改善固定侧栏、页头和页脚场景下的跟踪恢复。</li>
+                <li>回看已截区域时不重复拼接，恢复后清除临时失配提示。</li>
+              </ul>
+            </div>
+            <a
+              class="release-download"
+              href="./downloads/Snapin-0.12.1.dmg"
+              download
+              >下载 <span aria-hidden="true">↓</span></a
+            >
+          </article>
+          <!-- releases:end -->
+        </div>
+      </section>
+
+      <section
+        class="download-section section-shell"
+        aria-labelledby="download-title"
+      >
+        <div class="download-surface">
+          <img
+            src="./assets/app-icon.png"
+            alt=""
+            width="80"
+            height="80"
+            loading="lazy"
+          />
+          <h2 id="download-title">把顺手，留给每一天。</h2>
+          <p>Snapin for Mac</p>
+          <a
+            class="button button-primary"
+            href="./downloads/Snapin-0.12.1.dmg"
+            data-download
+            download
+            ><svg class="icon" aria-hidden="true">
+              <use href="#i-download" /></svg
+            >下载 <span data-latest-version>v0.12.1</span></a
+          ><span class="download-note"><span data-architecture>Apple Silicon</span> · <span data-minimum-os>macOS 13+</span> · <span data-channel>内部测试版</span></span>
+          <details class="checksum">
+            <summary>查看安装包校验值</summary>
+            <div>
+              <code id="checksum-value">加载中…</code
+              ><button type="button" id="copy-checksum" disabled>复制</button>
+            </div>
+            <span id="checksum-status" role="status"></span>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer section-shell">
+      <a class="brand" href="#"
+        ><img src="./assets/app-icon.png" alt="" width="25" height="25" /><span
+          >Snapin</span
+        ></a
+      ><span>Made with care, by @Alvin.</span
+      ><a href="#install">安装帮助 <span aria-hidden="true">↗</span></a>
+    </footer>
+  </body>
+</html>

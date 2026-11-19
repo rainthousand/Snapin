@@ -1,0 +1,5 @@
+dist/
+.build-*/
+.previous-*/
+.DS_Store
+previews/

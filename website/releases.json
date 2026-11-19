@@ -1,0 +1,61 @@
+{
+  "product": "Snapin",
+  "latest": "1.1.0",
+  "releases": [
+    {
+      "version": "1.1.0",
+      "build": 73,
+      "date": "2026-11-19",
+      "minimumOS": "13.0",
+      "architecture": "Apple Silicon",
+      "channel": "内部测试版",
+      "artifact": "../dist/Snapin-1.1.0/Snapin.dmg",
+      "notes": [
+        "复制后可重新编辑或直接贴出上一次截图。按住 ⌥ 可把贴图拖出为 PNG。",
+        "马赛克新增手机号和邮箱遮盖，长截图改进回看后继续向下滚动的拼接。",
+        "MCP 支持等待指定文字出现，再截取命中的画面。"
+      ]
+    },
+    {
+      "version": "0.12.2",
+      "build": 62,
+      "date": "2026-10-16",
+      "minimumOS": "13.0",
+      "architecture": "Apple Silicon",
+      "channel": "内部测试版",
+      "artifact": "../dist/Snapin-0.12.2/Snapin.dmg",
+      "notes": [
+        "矩形、圆角矩形和椭圆支持连续绘制，不再需要反复选择工具。",
+        "直接拖动旧形状的边角调整大小，框内空白可继续画新形状。",
+        "每次绘制和调整可独立撤销、重做；单击不再创建不可见图形。"
+      ]
+    },
+    {
+      "version": "0.12.1",
+      "build": 61,
+      "date": "2026-10-16",
+      "minimumOS": "13.0",
+      "architecture": "Apple Silicon",
+      "channel": "内部测试版",
+      "artifact": "../dist/Snapin-0.12.1/Snapin.dmg",
+      "notes": [
+        "修复长截图先向上、再向下滚动时无法继续接续的问题。",
+        "改进固定侧栏、页头和页脚对滚动跟踪的干扰。"
+      ]
+    },
+    {
+      "version": "0.12.0",
+      "build": 60,
+      "date": "2026-10-16",
+      "minimumOS": "13.0",
+      "architecture": "Apple Silicon",
+      "channel": "内部测试版",
+      "artifact": "../dist/Snapin-0.12.0/Snapin.dmg",
+      "notes": [
+        "新增图片拼接与差异对比工作台。",
+        "支持编号、聚光标注，以及 Agent 编辑结果交接到本机继续编辑。",
+        "扩展 MCP 的高清裁剪、图片处理和人工滚动长截图能力。"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Snapin</string>
+<key>CFBundleDisplayName</key><string>Snapin</string>
+<key>CFBundleIdentifier</key><string>local.screenpin.app</string>
+<key>CFBundleExecutable</key><string>ScreenPin</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>74</string>
+<key>CFBundleShortVersionString</key><string>1.1.1</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSScreenCaptureUsageDescription</key><string>Snapin 需要读取屏幕内容以完成截图、文字识别，以及你在设置中允许的本机 AI Agent 截图。</string>
+</dict></plist>

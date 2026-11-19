@@ -1,0 +1,10 @@
+interface:
+  display_name: "Snapin 截图"
+  short_description: "用自然语言截取当前窗口、屏幕或指定区域，并读取画面和文字"
+policy:
+  allow_implicit_invocation: true
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "snapin"
+      description: "Snapin 本机截图服务"
