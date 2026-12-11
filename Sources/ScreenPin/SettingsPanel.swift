@@ -67,6 +67,8 @@ final class SettingsPanel: NSObject, NSWindowDelegate {
   private let connectCodex = NSButton(title: "连接 Codex…", target: nil, action: nil)
   private let diagnoseAgent = NSButton(title: "检查连接", target: nil, action: nil)
   private let exportDiagnostics = NSButton(title: "导出诊断…", target: nil, action: nil)
+  private let attachmentFolderLabel = NSTextField(labelWithString: "")
+  private let clearAttachmentFolder = NSButton(title: "清除", target: nil, action: nil)
   private let connectionMessage = NSTextField(wrappingLabelWithString: "")
   private let recentClientMessage = NSTextField(wrappingLabelWithString: "")
   private var recentClientTimer: Timer?
@@ -97,6 +99,7 @@ final class SettingsPanel: NSObject, NSWindowDelegate {
     login.state = SMAppService.mainApp.status == .enabled ? .on : .off
     rememberPosition.state = preferences.rememberPinPosition ? .on : .off
     agentCapture.state = preferences.agentCaptureEnabled ? .on : .off
+    refreshAttachmentFolder()
     message.stringValue = ""
     refreshRecentClient()
     if visible {
@@ -164,7 +167,7 @@ final class SettingsPanel: NSObject, NSWindowDelegate {
     content.addArrangedSubview(scroll)
     NSLayoutConstraint.activate([
       scroll.widthAnchor.constraint(equalTo: content.widthAnchor),
-      scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 260),
+      scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 138),
       rows.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
       rows.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
       rows.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
@@ -191,6 +194,21 @@ final class SettingsPanel: NSObject, NSWindowDelegate {
     agentHelp.textColor = .secondaryLabelColor
     content.addArrangedSubview(agentHelp)
     agentHelp.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+    let chooseAttachmentFolder = NSButton(title: "选择文件夹…", target: self, action: #selector(chooseAttachmentDirectory))
+    clearAttachmentFolder.target = self
+    clearAttachmentFolder.action = #selector(clearAttachmentDirectory)
+    clearAttachmentFolder.setAccessibilityLabel("清除任务附件文件夹设置")
+    clearAttachmentFolder.toolTip = "取消使用这个文件夹，保留已保存的附件"
+    attachmentFolderLabel.identifier = NSUserInterfaceItemIdentifier("snapin.agent.attachment-directory")
+    attachmentFolderLabel.lineBreakMode = .byTruncatingMiddle
+    attachmentFolderLabel.textColor = .secondaryLabelColor
+    attachmentFolderLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let attachmentRow = NSStackView(views: [NSTextField(labelWithString: "任务附件"), attachmentFolderLabel,
+      chooseAttachmentFolder, clearAttachmentFolder])
+    attachmentRow.orientation = .horizontal
+    attachmentRow.spacing = 8
+    content.addArrangedSubview(attachmentRow)
+    attachmentRow.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor).isActive = true
     connectCodex.bezelStyle = .rounded
     connectCodex.target = self
     connectCodex.action = #selector(connectToCodex)
@@ -286,6 +304,37 @@ final class SettingsPanel: NSObject, NSWindowDelegate {
     preferences.agentCaptureEnabled = agentCapture.state == .on
     if !preferences.agentCaptureEnabled { AgentLastCapture.shared.clear() }
     message.stringValue = preferences.agentCaptureEnabled ? "Agent 截图已启用" : "Agent 截图已关闭"
+  }
+
+  private func refreshAttachmentFolder() {
+    let directory = preferences.taskAttachmentDirectory
+    attachmentFolderLabel.stringValue = directory.map { ($0.url.path as NSString).abbreviatingWithTildeInPath } ?? "未设置"
+    attachmentFolderLabel.toolTip = directory?.url.path
+    clearAttachmentFolder.isHidden = directory == nil
+  }
+
+  @objc private func chooseAttachmentDirectory() {
+    guard let panel else { return }
+    let picker = NSOpenPanel()
+    picker.prompt = "选取"
+    picker.title = "任务附件文件夹"
+    picker.canChooseDirectories = true
+    picker.canChooseFiles = false
+    picker.canCreateDirectories = true
+    picker.allowsMultipleSelection = false
+    picker.directoryURL = preferences.taskAttachmentDirectory?.url
+    picker.beginSheetModal(for: panel) { [weak self] response in
+      guard response == .OK, let self, let url = picker.url else { return }
+      do {
+        preferences.taskAttachmentDirectory = try TaskAttachmentDirectory(selecting: url)
+        refreshAttachmentFolder()
+      } catch { message.stringValue = "无法使用这个文件夹，请重新选取。" }
+    }
+  }
+
+  @objc private func clearAttachmentDirectory() {
+    preferences.taskAttachmentDirectory = nil
+    refreshAttachmentFolder()
   }
   @objc private func connectToCodex() {
     guard connectCodex.isEnabled else { return }

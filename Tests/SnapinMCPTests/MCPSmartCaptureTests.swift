@@ -70,8 +70,8 @@ final class MCPSmartCaptureTests: XCTestCase {
     second.detach(descriptor: descriptors[0])
   }
   func testNewCatalogKeepsExistingToolsAndDoesNotExpandWriteRetries() {
-    XCTAssertEqual(MCPToolCatalog.helperVersion, "1.1.1")
-    XCTAssertEqual(MCPToolCatalog.toolsetVersion, "4")
+    XCTAssertEqual(MCPToolCatalog.helperVersion, "1.2.0")
+    XCTAssertEqual(MCPToolCatalog.toolsetVersion, "5")
     XCTAssertEqual(MCPToolCatalog.names.count, 8)
     XCTAssertTrue(MCPToolCatalog.names.contains("find_text"))
     XCTAssertFalse(BrokerTransportPolicy.mayRetry(payload: .capture(

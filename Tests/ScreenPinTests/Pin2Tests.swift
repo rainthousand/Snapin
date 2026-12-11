@@ -92,7 +92,8 @@ final class Pin2Tests: XCTestCase {
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     let image = try XCTUnwrap(context.makeImage())
     let start = CFAbsoluteTimeGetCurrent()
-    recovery.save([.init(id: UUID(), image: image, frame: CGRect(x: 1, y: 2, width: 300, height: 200),
+    recovery.save([.init(id: UUID(), image: image, logicalSize: CGSize(width: 900, height: 900),
+      frame: CGRect(x: 1, y: 2, width: 300, height: 200),
       alpha: 0.8, floating: true, allSpaces: true, groupID: nil)])
     XCTAssertLessThan(CFAbsoluteTimeGetCurrent() - start, 0.08,
       "PNG encoding and disk I/O must not run on the main actor")
@@ -131,6 +132,38 @@ final class Pin2Tests: XCTestCase {
     }
     await fulfillment(of: [removed], timeout: 5)
     XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+  }
+
+  @MainActor
+  func testRetinaRecoveryKeepsFiveTimesZoomAndLegacyRecordsKeepTheirPixelBaseline() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let original = try recoveryInput()
+    let input = PinRecovery.Input(id: original.id, image: original.image,
+      logicalSize: CGSize(width: 4, height: 4), frame: CGRect(x: 20, y: 30, width: 20, height: 20),
+      alpha: 1, floating: true, allSpaces: true, groupID: nil)
+    let recovery = PinRecovery(root: root)
+    PinRecovery.write([input], to: root)
+
+    let saved = await withCheckedContinuation { continuation in
+      recovery.restore { continuation.resume(returning: $0) }
+    }
+    let pin = try XCTUnwrap(saved.first)
+    XCTAssertEqual(pin.frame, input.frame)
+    XCTAssertEqual(pin.image.size, input.logicalSize)
+    XCTAssertEqual(pin.frame.width / pin.image.size.width, 5)
+    XCTAssertEqual(pin.image.cgImage(forProposedRect: nil, context: nil, hints: nil)?.width, 8)
+
+    let manifest = root.appendingPathComponent("pins.json")
+    var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: manifest)) as? [[String: Any]])
+    legacy[0].removeValue(forKey: "logicalSize")
+    try JSONSerialization.data(withJSONObject: legacy).write(to: manifest, options: .atomic)
+    let restored = await withCheckedContinuation { continuation in
+      recovery.restore { continuation.resume(returning: $0) }
+    }
+    let legacyPin = try XCTUnwrap(restored.first)
+    XCTAssertEqual(legacyPin.frame, input.frame)
+    XCTAssertEqual(legacyPin.image.size, CGSize(width: 8, height: 8))
   }
 
   @MainActor
@@ -173,6 +206,7 @@ final class Pin2Tests: XCTestCase {
       bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     return PinRecovery.Input(id: UUID(), image: try XCTUnwrap(context.makeImage()),
+      logicalSize: CGSize(width: 8, height: 8),
       frame: CGRect(x: 1, y: 2, width: 8, height: 8), alpha: 0.8,
       floating: true, allSpaces: true, groupID: nil)
   }

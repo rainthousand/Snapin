@@ -1,4 +1,5 @@
 import AppKit
+import OSLog
 import UniformTypeIdentifiers
 
 enum PinGeometry {
@@ -47,7 +48,19 @@ enum PinVisibilityPolicy {
 
 final class PinPanel: NSPanel {
   override var canBecomeKey: Bool { true }
-  override func cancelOperation(_ sender: Any?) { close() }
+  override func cancelOperation(_ sender: Any?) {
+    if (contentView as? PinView)?.exitInteractionMode() != true { close() }
+  }
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown, let pin = contentView as? PinView,
+      pin.isSelectingText || pin.annotationEditor != nil, pin.handleInteractionKey(event) { return }
+    super.sendEvent(event)
+  }
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if let pin = contentView as? PinView, pin.isSelectingText,
+      pin.handleInteractionKey(event) { return true }
+    return super.performKeyEquivalent(with: event)
+  }
   override func close() {
     (contentView as? PinView)?.cancelImageOperations()
     super.close()
@@ -57,9 +70,16 @@ final class PinPanel: NSPanel {
 @MainActor
 final class PinView: NSView, NSDraggingSource {
   let id = UUID()
-  private(set) var image: NSImage
-  private var zoom: CGFloat = 1
+  private(set) var image: NSImage {
+    willSet { cancelImageOperations() }
+  }
+  static let maximumZoom: CGFloat = 5
+  private static let snapDistance = log(CGFloat(1.04))
+  private static let releaseDistance = log(CGFloat(1.06))
+  private(set) var zoom: CGFloat = 1
   private var minimumZoom: CGFloat = 0.01
+  // Non-nil only after continuous input has landed on actual size.
+  private var travelAtActualSize: CGFloat?
   private(set) var isLocked = false
   private let badge = NSTextField(labelWithString: "100%")
   private var badgeTask: Task<Void, Never>?
@@ -73,11 +93,18 @@ final class PinView: NSView, NSDraggingSource {
   private var cropStart: CGPoint?
   private var cropRect: CGRect?
   private(set) var isCropping = false
+  private let textSelection = PinTextSelection()
+  private let textPasteboard: NSPasteboard
+  private static let textLog = Logger(subsystem: "local.screenpin.app", category: "PinLiveText")
+  var isSelectingText: Bool { textSelection.isActive }
+  private var annotationDocument: PinAnnotationDocument?
+  private(set) var annotationEditor: PinAnnotationEditor?
   var groupID: UUID?
   var isSelected = false { didSet { needsDisplay = true } }
 
-  init(image: NSImage) {
+  init(image: NSImage, textPasteboard: NSPasteboard = .general) {
     self.image = image
+    self.textPasteboard = textPasteboard
     minimumZoom = min(1, 24 / max(1, min(image.size.width, image.size.height)))
     super.init(frame: NSRect(origin: .zero, size: image.size))
     badge.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
@@ -88,6 +115,17 @@ final class PinView: NSView, NSDraggingSource {
     addSubview(badge)
     registerForDraggedTypes([.fileURL, .png, .tiff, .string])
     let menu = NSMenu()
+    for (title, key, action) in [
+      ("选择文字", "t", #selector(beginTextSelection)),
+      ("画矩形", "r", #selector(beginRectangleAnnotation)),
+      ("画箭头", "a", #selector(beginArrowAnnotation)),
+    ] {
+      let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+      item.keyEquivalentModifierMask = []
+      item.target = self
+      menu.addItem(item)
+    }
+    menu.addItem(.separator())
     for (title, action) in [
       ("复制图片", #selector(copyImage)), ("识别文字", #selector(ocr)),
       ("保存图片…", #selector(saveImage)), ("裁剪图片…", #selector(beginCrop)),
@@ -107,10 +145,11 @@ final class PinView: NSView, NSDraggingSource {
       if action == #selector(toggleLock) { lockItem = item }
     }
     self.menu = menu
-    toolTip = "拖动以移动，按住 ⌥ 拖出 PNG 文件"
+    toolTip = "拖动以移动 · T 选字 · R 矩形 · A 箭头 · ⌥ 拖出 PNG"
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
   override var acceptsFirstResponder: Bool { true }
+  override var needsPanelToBecomeKey: Bool { true }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     if window == nil { cancelImageOperations() }
@@ -122,13 +161,31 @@ final class PinView: NSView, NSDraggingSource {
   override func layout() {
     super.layout()
     refreshControls()
+    guard !badge.isHidden else { return }
     badge.sizeToFit()
-    badge.frame.origin = CGPoint(x: 12, y: 12)
+    // A magnified pin can extend beyond several screen edges. Keep the percentage
+    // inside the part the user is looking at, even when the pin's origin is offscreen.
+    var visible = bounds
+    if let window {
+      let pointer = NSEvent.mouseLocation
+      let screen = window.frame.contains(pointer)
+        ? NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? window.screen : window.screen
+      if let screen {
+        let intersection = bounds.intersection(convert(window.convertFromScreen(screen.visibleFrame), from: nil))
+        if !intersection.isEmpty { visible = intersection }
+      }
+    }
+    badge.setFrameOrigin(CGPoint(
+      x: visible.minX + min(12, max(0, visible.width - badge.frame.width)),
+      y: visible.minY + min(12, max(0, visible.height - badge.frame.height))))
   }
   override func resetCursorRects() {
     addCursorRect(bounds, cursor: isLocked ? .arrow : .openHand)
   }
   override func draw(_ dirtyRect: NSRect) {
+    // The editor draws the unmodified base and its current vectors. Repainting the
+    // flattened pin underneath would show deleted marks through transparent pixels.
+    guard annotationEditor == nil else { return }
     image.draw(in: bounds)
     if isSelected {
       NSColor.controlAccentColor.withAlphaComponent(0.8).setStroke()
@@ -147,6 +204,7 @@ final class PinView: NSView, NSDraggingSource {
     exportDragStart = nil
     dragAnchor = nil
     originalOrigin = nil
+    window?.makeKey()
     window?.makeFirstResponder(self)
     if isCropping {
       cropStart = convert(event.locationInWindow, from: nil); cropRect = nil; return
@@ -217,11 +275,39 @@ final class PinView: NSView, NSDraggingSource {
     if event.modifierFlags.contains(.shift) {
       adjustOpacity(by: event.scrollingDeltaY / 200)
     } else {
-      guard !isLocked else { return }
-      resize(
-        to: zoom * exp(event.scrollingDeltaY / 160),
-        anchor: window?.convertPoint(toScreen: event.locationInWindow))
+      let delta = event.scrollingDeltaY
+      // Trackpads report pixel deltas, traditional wheels report lines.
+      let input = event.hasPreciseScrollingDeltas ? delta / 160 : max(-4, min(4, delta)) * log(1.10)
+      applyZoomInput(logDelta: input, anchor: window?.convertPoint(toScreen: event.locationInWindow),
+        momentum: !event.momentumPhase.isEmpty)
     }
+  }
+  override func magnify(with event: NSEvent) {
+    guard event.magnification > -1 else { return }
+    applyZoomInput(logDelta: log1p(event.magnification),
+      anchor: window?.convertPoint(toScreen: event.locationInWindow))
+  }
+
+  func applyZoomInput(logDelta: CGFloat, anchor: CGPoint? = nil, momentum: Bool = false) {
+    guard window != nil, annotationEditor == nil, !isLocked, logDelta.isFinite, logDelta != 0 else { return }
+    var next = log(zoom) + logDelta
+    if let travel = travelAtActualSize {
+      // Inertia may land on 100%, but only intentional motion can pull it free.
+      guard !momentum else { return }
+      let total = (travel.sign == logDelta.sign ? travel : 0) + logDelta
+      if abs(total) <= Self.releaseDistance {
+        travelAtActualSize = total
+        return
+      }
+      next = total - (total > 0 ? Self.releaseDistance : -Self.releaseDistance)
+      travelAtActualSize = nil
+    } else if (zoom < 1 && logDelta > 0 && next >= -Self.snapDistance)
+      || (zoom > 1 && logDelta < 0 && next <= Self.snapDistance) {
+      travelAtActualSize = 0
+      applyZoom(1, anchor: anchor)
+      return
+    }
+    applyZoom(next >= log(Self.maximumZoom) ? Self.maximumZoom : exp(next), anchor: anchor)
   }
   func adjustOpacity(by delta: CGFloat) {
     guard let window else { return }
@@ -229,21 +315,31 @@ final class PinView: NSView, NSDraggingSource {
     showBadge("透明度 \(Int((window.alphaValue * 100).rounded()))%")
   }
   func resize(to value: CGFloat, anchor: CGPoint? = nil) {
-    guard let window else { return }
     guard value.isFinite else { return }
-    zoom = max(minimumZoom, min(3, value))
-    let effectiveZoom = zoom
-    let size = CGSize(
-      width: image.size.width * effectiveZoom, height: image.size.height * effectiveZoom)
+    travelAtActualSize = nil
+    applyZoom(value, anchor: anchor)
+  }
+  private func applyZoom(_ value: CGFloat, anchor: CGPoint?) {
+    guard let window else { return }
+    zoom = max(minimumZoom, min(Self.maximumZoom, value))
+    let size = CGSize(width: image.size.width * zoom, height: image.size.height * zoom)
+    let previousFrame = window.frame
     let frame = PinGeometry.scaledFrame(
-      window.frame, size: size,
-      anchor: anchor ?? CGPoint(x: window.frame.midX, y: window.frame.midY))
-    window.setFrame(frame, display: true)
-    showBadge("\(Int((effectiveZoom * 100).rounded()))%")
+      previousFrame, size: size,
+      anchor: anchor ?? CGPoint(x: previousFrame.midX, y: previousFrame.midY))
+    if previousFrame != frame {
+      window.setFrame(frame, display: true)
+      // windowDidMove handles recovery when the anchor moves the frame origin.
+      if window.frame.origin == previousFrame.origin && window.frame.size != previousFrame.size {
+        Pin.changed()
+      }
+    }
+    showBadge("\(Int((zoom * 100).rounded()))%")
   }
   func setInitialZoom(_ value: CGFloat) {
     guard value.isFinite, value > 0 else { return }
-    zoom = value
+    travelAtActualSize = nil
+    zoom = min(Self.maximumZoom, value)
     // A fitted very long image may begin smaller than the normal minimum.
     // Preserve that baseline, so its first wheel event never jumps in size.
     minimumZoom = min(minimumZoom, value)
@@ -259,6 +355,7 @@ final class PinView: NSView, NSDraggingSource {
     }
   }
   @objc func toggleLock() {
+    travelAtActualSize = nil
     isLocked.toggle()
     window?.invalidateCursorRects(for: self)
     dragAnchor = nil
@@ -281,7 +378,8 @@ final class PinView: NSView, NSDraggingSource {
     }
   }
   @objc func beginCrop() {
-    guard !isLocked else { return }
+    guard !isLocked, annotationEditor == nil else { return }
+    _ = exitInteractionMode(reason: "crop")
     isCropping = true; cropRect = nil; cropStart = nil
     showBadge("拖动选择保留区域 · Esc 取消")
     NSCursor.crosshair.set()
@@ -297,12 +395,16 @@ final class PinView: NSView, NSDraggingSource {
       y: (bounds.height - cropRect.maxY) * scaleY,
       width: cropRect.width * scaleX, height: cropRect.height * scaleY).integral
     guard let cropped = cg.cropping(to: pixels) else { return }
-    cancelImageOperations()
-    image = NSImage(cgImage: cropped, size: cropRect.size)
-    zoom = 1; minimumZoom = min(1, 24 / max(1, min(image.size.width, image.size.height)))
+    annotationDocument = nil
+    // Preserve the source pixel density. The crop rectangle is in zoomed view points.
+    let logicalSize = CGSize(width: CGFloat(cropped.width) * image.size.width / CGFloat(cg.width),
+      height: CGFloat(cropped.height) * image.size.height / CGFloat(cg.height))
+    image = NSImage(cgImage: cropped, size: logicalSize)
+    travelAtActualSize = nil
+    minimumZoom = min(zoom, 1, 24 / max(1, min(logicalSize.width, logicalSize.height)))
     if let window {
       let frame = CGRect(x: window.frame.minX + cropRect.minX,
-        y: window.frame.minY + cropRect.minY, width: cropRect.width, height: cropRect.height)
+        y: window.frame.minY + cropRect.minY, width: logicalSize.width * zoom, height: logicalSize.height * zoom)
       window.setFrame(frame, display: true)
     }
     Pin.changed()
@@ -312,12 +414,12 @@ final class PinView: NSView, NSDraggingSource {
   @objc func flipHorizontal() { transform(flipX: true) }
   @objc func flipVertical() { transform(flipY: true) }
   private func transform(rotation degrees: CGFloat = 0, flipX: Bool = false, flipY: Bool = false) {
-    guard !isLocked, let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+    guard !isLocked, annotationEditor == nil, let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
       let transformed = PinImageTransform.render(source, rotation: degrees, flipX: flipX, flipY: flipY)
     else { return }
     let oldCenter = CGPoint(x: window?.frame.midX ?? 0, y: window?.frame.midY ?? 0)
     let rotated = degrees != 0
-    cancelImageOperations()
+    annotationDocument = nil
     image = NSImage(cgImage: transformed,
       size: rotated ? CGSize(width: image.size.height, height: image.size.width) : image.size)
     if rotated, let window {
@@ -370,7 +472,89 @@ final class PinView: NSView, NSDraggingSource {
   }
   func cancelImageOperations() {
     deliveryOperation.invalidate()
+    textSelection.invalidateImage()
+    annotationEditor?.dismiss()
+    annotationEditor = nil
     exportDragStart = nil
+  }
+  @objc func beginTextSelection() {
+    guard let window, !isCropping, annotationEditor == nil, !isSelectingText else { return }
+    prepareForInteraction(in: window)
+    textSelection.start(in: self, image: image.cgImage(forProposedRect: nil, context: nil, hints: nil)) { [weak self] message in
+      guard let self else { return }
+      self.window?.makeFirstResponder(self)
+      showBadge(message)
+    }
+  }
+  @objc func beginRectangleAnnotation() { beginAnnotation(.rect) }
+  @objc func beginArrowAnnotation() { beginAnnotation(.arrow) }
+
+  private func prepareForInteraction(in window: NSWindow) {
+    deliveryOperation.invalidate()
+    exportDragStart = nil
+    dragAnchor = nil
+    originalOrigin = nil
+    badge.isHidden = true
+    Pin.select(window: window as? PinPanel, extending: false)
+    window.makeKey()
+    window.makeFirstResponder(self)
+  }
+
+  private func beginAnnotation(_ tool: Tool) {
+    guard let window, !isCropping else { return }
+    if let annotationEditor { annotationEditor.selectTool(tool); return }
+    if isSelectingText { exitInteractionMode(reason: "annotation") }
+    prepareForInteraction(in: window)
+    guard let editor = PinAnnotationEditor(image: image, document: annotationDocument, tool: tool,
+      completion: { [weak self] result in
+        guard let self, annotationEditor != nil else { return }
+        annotationEditor = nil
+        needsDisplay = true
+        if let result {
+          image = result.image
+          annotationDocument = result.document
+          Pin.changed()
+        }
+        self.window?.makeFirstResponder(self)
+      }) else { showBadge("无法标注此贴图"); return }
+    annotationEditor = editor
+    needsDisplay = true
+    editor.attach(to: self)
+  }
+
+  @discardableResult
+  func exitInteractionMode(reason: String = "escape") -> Bool {
+    if let annotationEditor { annotationEditor.cancel(); return true }
+    guard isSelectingText else { return false }
+    textSelection.stop()
+    Self.textLog.info("Selection exited reason=\(reason, privacy: .public)")
+    window?.makeFirstResponder(self)
+    return true
+  }
+
+  fileprivate func handleInteractionKey(_ event: NSEvent) -> Bool {
+    let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+    let key = event.charactersIgnoringModifiers?.lowercased()
+    if mods == [.command], key == "c", isSelectingText {
+      textSelection.copySelectedText(to: textPasteboard)
+      return true
+    }
+    guard mods.isEmpty, !isCropping else { return false }
+    if event.keyCode == 53 { return event.isARepeat || exitInteractionMode() }
+    if let annotationEditor, [36, 76].contains(event.keyCode) { annotationEditor.apply(); return true }
+    switch key {
+    case "t" where annotationEditor == nil:
+      if !event.isARepeat { beginTextSelection() }
+    case "r": beginRectangleAnnotation()
+    case "a": beginArrowAnnotation()
+    default: return false
+    }
+    return true
+  }
+
+  @objc func copy(_ sender: Any?) {
+    if isSelectingText { textSelection.copySelectedText(to: textPasteboard) }
+    else if annotationEditor == nil { copyImage() }
   }
   @objc func closePin() { window?.close() }
   @objc func copyImage() {
@@ -394,6 +578,8 @@ final class PinView: NSView, NSDraggingSource {
     OCRFlow.shared.start(cg)
   }
   override func keyDown(with event: NSEvent) {
+    if handleInteractionKey(event) { return }
+    if isSelectingText || annotationEditor != nil { super.keyDown(with: event); return }
     if event.keyCode == 53 {
       if isCropping {
         isCropping = false; cropRect = nil; cropStart = nil; needsDisplay = true
@@ -451,17 +637,21 @@ final class Pin: NSObject, NSWindowDelegate {
   }
 
   static func show(_ image: NSImage, size: NSSize, origin: CGPoint? = nil) {
+    guard image.size.width.isFinite, image.size.width > 0, image.size.height.isFinite, image.size.height > 0,
+      size.width.isFinite, size.width > 0, size.height.isFinite, size.height > 0 else { return }
+    let initialZoom = min(PinView.maximumZoom, size.width / image.size.width)
+    let pinSize = CGSize(width: image.size.width * initialZoom, height: image.size.height * initialZoom)
     let startedAt = DispatchTime.now().uptimeNanoseconds
     defer { PerformanceLedger.shared.record(.pin, startedAt: startedAt) }
     let requestedOrigin = origin ?? AppPreferences.shared.lastPinOrigin ?? NSEvent.mouseLocation
     let frame = PinGeometry.visibleFrame(
-      CGRect(origin: requestedOrigin, size: size),
+      CGRect(origin: requestedOrigin, size: pinSize),
       screens: NSScreen.screens.map(\.visibleFrame))
     let panel = PinPanel(
       contentRect: frame,
       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let view = PinView(image: image)
-    view.setInitialZoom(size.width / max(1, image.size.width))
+    view.setInitialZoom(initialZoom)
     panel.contentView = view
     panel.isReleasedWhenClosed = false
     panel.level = .floating
@@ -597,7 +787,7 @@ final class Pin: NSObject, NSWindowDelegate {
     let snapshots = shared.windows.compactMap { panel -> PinRecovery.Input? in
       guard let view = panel.contentView as? PinView,
         let cg = view.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-      return PinRecovery.Input(id: view.id, image: cg, frame: panel.frame,
+      return PinRecovery.Input(id: view.id, image: cg, logicalSize: view.image.size, frame: panel.frame,
         alpha: panel.alphaValue, floating: panel.level == .floating,
         allSpaces: panel.collectionBehavior.contains(.canJoinAllSpaces), groupID: view.groupID)
     }

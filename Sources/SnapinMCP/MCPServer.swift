@@ -142,9 +142,7 @@ final class MCPServer: @unchecked Sendable {
       return try MCPToolResult.success(result)
     case "edit_capture":
       let input = try arguments.decode(EditCaptureRequest.self)
-      guard case .editCapture(let artifact) = try broker.send(.editCapture(input)) else {
-        throw AgentError(code: .internalError, message: "Unexpected broker response.")
-      }
+      let artifact = try Self.editCapture(input, send: broker.send)
       return try MCPToolResult.success(artifact, artifact: artifact)
     case "get_last_capture":
       let input = try arguments.decode(GetLastCaptureRequest.self)
@@ -161,13 +159,46 @@ final class MCPServer: @unchecked Sendable {
       return try MCPToolResult.success(artifact, artifact: artifact)
     case "deliver_capture":
       let input = try arguments.decode(DeliverCaptureRequest.self)
+      if input.action == .attachment {
+        guard case .screenStatus(let status) = try broker.send(.screenStatus),
+          status.capabilities.contains("task_attachment") else {
+          throw AgentError(code: .unavailable, message: "Update Snapin and reconnect MCP to save task attachments.")
+        }
+      }
       guard case .deliverCapture(let result) = try broker.send(.deliverCapture(input)) else {
         throw AgentError(code: .internalError, message: "Unexpected broker response.")
+      }
+      if input.action == .attachment {
+        guard result.action == .attachment, result.captureID == input.captureID, result.status == .completed,
+          let path = result.path, path.hasPrefix("/"), path.lowercased().hasSuffix(".png") else {
+          throw AgentError(code: .internalError, message: "The app did not confirm an attachment path.")
+        }
+        return try MCPToolResult.success(result, message: "Saved PNG attachment at \(path)")
       }
       return try MCPToolResult.success(result)
     default:
       throw AgentError(code: .invalidRequest, message: "Unsupported tool.")
     }
+  }
+
+  static func editCapture(_ input: EditCaptureRequest,
+    send: (AgentRequestPayload) throws -> AgentResultPayload) throws -> CaptureArtifact {
+    if input.action == .annotateText {
+      guard case .screenStatus(let status) = try send(.screenStatus),
+        status.capabilities.contains("text_annotation") else {
+        throw AgentError(code: .unavailable, message: "Update Snapin and reconnect MCP for precise text annotations.")
+      }
+    }
+    guard case .editCapture(let artifact) = try send(.editCapture(input)) else {
+      throw AgentError(code: .internalError, message: "Unexpected broker response.")
+    }
+    if let target = input.textTarget {
+      guard artifact.captureID == input.captureID,
+        artifact.annotations?.contains(where: { $0.id == target.id && $0.kind == target.kind && $0.rect != nil }) == true else {
+        throw AgentError(code: .internalError, message: "The app returned an image without the requested text annotation.")
+      }
+    }
+    return artifact
   }
 
   private func write(_ response: JSONRPCResponse) {

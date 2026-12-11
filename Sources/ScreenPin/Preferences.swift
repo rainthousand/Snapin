@@ -109,6 +109,16 @@ final class AppPreferences {
   static let agentAccessChanged = Notification.Name("SnapinAgentAccessChanged")
   private let defaults: UserDefaults
   init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+  var taskAttachmentDirectory: TaskAttachmentDirectory? {
+    get {
+      guard let stored = defaults.dictionary(forKey: "AgentAttachmentDirectoryV1") as? [String: String] else { return nil }
+      return TaskAttachmentDirectory(stored: stored)
+    }
+    set {
+      if let newValue { defaults.set(newValue.stored, forKey: "AgentAttachmentDirectoryV1") }
+      else { defaults.removeObject(forKey: "AgentAttachmentDirectoryV1") }
+    }
+  }
   /// Agent access is deliberately opt-in. The MCP helper can always report status, but capture
   /// requests are rejected until the user enables this switch inside the signed Snapin app.
   var agentCaptureEnabled: Bool {

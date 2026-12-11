@@ -8,7 +8,7 @@ enum MCPDiagnostics {
     status.helperVersion = MCPToolCatalog.helperVersion
     status.toolsetVersion = MCPToolCatalog.toolsetVersion
     var diagnostics = status.diagnostics ?? []
-    let missing = ["edit_capture", "process_capture", "deliver_capture", "user_scrolling"].filter { !status.capabilities.contains($0) }
+    let missing = ["edit_capture", "process_capture", "deliver_capture", "user_scrolling", "text_annotation", "task_attachment"].filter { !status.capabilities.contains($0) }
     if !missing.isEmpty { diagnostics.append("App service lacks capabilities: \(missing.joined(separator: ", ")). Update/relaunch Snapin; reconnect this MCP client after helper updates.") }
     if status.protocolVersion != AgentProtocolVersion.current { diagnostics.append("App and helper protocol versions differ; update both and reconnect MCP.") }
     status.diagnostics = diagnostics

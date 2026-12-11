@@ -218,7 +218,13 @@ final class AgentBroker {
         return success(request, .findText(try AgentTextMatcher.find(input, document: document,
           revision: snapshot.artifact.revision, width: snapshot.image.width, height: snapshot.image.height)))
       case .editCapture(let input):
-        let result = try await edits.edit(input)
+        let result: AgentEditResult
+        do { result = try await edits.edit(input) }
+        catch {
+          // Ambiguous text edits can carry OCR candidates; check opt-in on the error path too.
+          try checkAccess()
+          throw error
+        }
         do { try checkAccess() }
         catch {
           await edits.discard(captureID: result.artifact.captureID, revision: result.artifact.revision)
@@ -280,7 +286,7 @@ final class AgentBroker {
       capabilities: ["display", "window", "region", "user_selection", "last_capture", "ocr",
         "edit_capture", "process_capture", "deliver_capture", "user_scrolling", "ocr_boxes",
         "native_crop", "compare", "combine", "number", "spotlight", "find_text",
-        "text_only", "wait_for_stable", "wait_for_text"],
+        "text_only", "wait_for_stable", "wait_for_text", "text_annotation", "task_attachment"],
       diagnostics: availability.diagnostics)
   }
 
@@ -349,14 +355,12 @@ final class AgentBroker {
         includeCursor: input.includeCursor))
       let selected = try await AgentLastCapture.shared.waitForCapture(
         after: baseline, cancellationGeneration: generation)
-      sample = CaptureSample(result: AgentCapture.Result(image: selected.image, application: nil,
-        bundleIdentifier: nil, window: nil, display: nil,
+      sample = CaptureSample(result: AgentCapture.Result(image: selected.image,
         frame: CGRect(x: 0, y: 0, width: selected.image.width, height: selected.image.height),
         scale: 1))
     case .userScrolling:
       let output = try await captureScrollingSelection()
-      sample = CaptureSample(result: AgentCapture.Result(image: output.image, application: nil,
-        bundleIdentifier: nil, window: nil, display: nil,
+      sample = CaptureSample(result: AgentCapture.Result(image: output.image,
         frame: CGRect(x: 0, y: 0, width: output.image.width, height: output.image.height), scale: 1))
       warnings = output.partial ? ["Partial capture: tracking was interrupted or the length limit was reached. Only verified captured content is included."] : nil
     }
@@ -364,7 +368,7 @@ final class AgentBroker {
     try textWait?.confirmMatch()
     let result = sample.result
     var artifact = try await makeArtifact(image: result.image, capturedAt: sample.capturedAt, frame: result.frame,
-      scale: result.scale, target: descriptor(result), maximumDimension: input.maximumDimension,
+      scale: result.scale, target: result.target, maximumDimension: input.maximumDimension,
       includeOCR: input.includeOCR || input.textOnly, previewFile: input.previewFile, warnings: warnings,
       textSample: sample.text, omitImageBytes: input.textOnly)
     artifact.matchedTextBlocks = sample.text?.matches
@@ -538,19 +542,6 @@ final class AgentBroker {
     }
     committed = true
     return artifact
-  }
-
-  private func descriptor(_ result: AgentCapture.Result) -> CaptureTargetDescriptor? {
-    if let title = result.window {
-      return CaptureTargetDescriptor(token: "", kind: .window, name: title,
-        applicationName: result.application, bundleIdentifier: result.bundleIdentifier,
-        framePoints: rect(result.frame), scale: Double(result.scale), isFrontmost: true)
-    }
-    if result.display != nil {
-      return CaptureTargetDescriptor(token: "", kind: .display, name: result.display,
-        framePoints: rect(result.frame), scale: Double(result.scale), isFrontmost: false)
-    }
-    return nil
   }
 
   private func success(_ request: AgentIPCRequest, _ result: AgentResultPayload)

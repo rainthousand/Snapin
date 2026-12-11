@@ -33,8 +33,8 @@ struct JSONRPCResponse: Encodable {
 }
 
 enum MCPToolCatalog {
-  static let helperVersion = "1.1.1"
-  static let toolsetVersion = "4"
+  static let helperVersion = "1.2.0"
+  static let toolsetVersion = "5"
   static let names = Set(["screen_status", "list_capture_targets", "capture", "get_last_capture", "edit_capture", "process_capture", "deliver_capture", "find_text"])
 
   static let tools: JSONValue = .object(["tools": .array([
@@ -89,9 +89,19 @@ enum MCPToolCatalog {
     ]),
     tool("edit_capture", "Edit an unexpired screenshot by captureID, without clicking UI or changing the screen. Coordinates are returned-image pixels with top-left origin; output keeps the same ID and pixel dimensions. Add/update use complete annotations; update replaces by stable ID. Batch is atomic. Use redact (opaque cover) for sensitive data, not blur/mosaic. Editing does not copy, pin, or permanently save. Mark visually verified targets when useful to the user's task; never invent visual evidence.", [
       "capture_id": .object(["type": .string("string"), "minLength": .number(1), "maxLength": .number(64)]),
-      "action": .object(["type": .string("string"), "enum": .array(["apply", "undo", "redo"].map(JSONValue.string)), "default": .string("apply")]),
+      "action": .object(["type": .string("string"), "enum": .array(["apply", "undo", "redo", "annotate_text"].map(JSONValue.string)), "default": .string("apply")]),
       "expected_revision": .object(["type": .string("integer"), "minimum": .number(0), "description": .string("Optional optimistic concurrency check against the previous response revision.")]),
       "preview_file": previewSchema,
+      "text_target": .object(["type": .string("object"), "additionalProperties": .bool(false),
+        "required": .array(["query", "kind", "id"].map(JSONValue.string)),
+        "description": .string("Use with action annotate_text instead of operations. Finds a literal substring on the current rendered image and draws only its verified bounds. Multiple matches return candidates without editing; choose their 1-based occurrence and expected_revision. Missing or imprecise bounds do not modify the capture."),
+        "properties": .object([
+          "id": annotationIDSchema,
+          "kind": .object(["type": .string("string"), "enum": .array(["rect", "ellipse", "highlight", "redact"].map(JSONValue.string))]),
+          "query": .object(["type": .string("string"), "minLength": .number(1), "maxLength": .number(240)]),
+          "case_sensitive": .object(["type": .string("boolean"), "default": .bool(false)]),
+          "occurrence": .object(["type": .string("integer"), "minimum": .number(1), "maximum": .number(Double(TextAnnotationTarget.maximumCandidates))])
+        ])]),
       "operations": .object(["type": .string("array"), "maxItems": .number(100), "items": operationSchema,
         "description": .string("1–100 operations for apply; omit for undo/redo. Maximum 200 annotations per capture.")]),
     ], required: ["capture_id"]),
@@ -105,9 +115,10 @@ enum MCPToolCatalog {
       "ignore_regions": .object(["type": .string("array"), "maxItems": .number(32), "items": geometrySchema(rectangle: true), "description": .string("Compare only: ignored rectangles in first image returned pixels.")]),
       "preview_file": previewSchema,
     ], required: ["action", "capture_ids"]),
-    tool("deliver_capture", "Explicit user-requested delivery of an unexpired capture: edit opens Snapin's editable UI, copy changes clipboard, pin opens a floating image, export asks the user for a destination in a Save dialog. Do not call without a user-requested output action. No arbitrary path accepted; never automatically retry after timeout because the action may have completed.", [
+    tool("deliver_capture", "Explicit user-requested delivery of an unexpired capture: edit opens Snapin's editable UI, copy changes clipboard, pin opens a floating image, export asks for a destination, attachment saves a flattened PNG in the user's configured task folder and returns a persistent path. Never automatically retry delivery after timeout.", [
       "capture_id": annotationIDSchema,
-      "action": .object(["type": .string("string"), "enum": .array(["edit", "copy", "pin", "export"].map(JSONValue.string))]),
+      "action": .object(["type": .string("string"), "enum": .array(["edit", "copy", "pin", "export", "attachment"].map(JSONValue.string))]),
+      "filename": .object(["type": .string("string"), "maxLength": .number(180), "description": .string("Attachment only: optional PNG basename, without directories. Existing files are preserved. Use the returned path.")]),
       "expected_revision": .object(["type": .string("integer"), "minimum": .number(0)]),
     ], required: ["capture_id", "action"]),
   ])])
@@ -218,7 +229,7 @@ enum MCPToolCatalog {
 }
 
 enum MCPToolResult {
-  static func success<T: Encodable>(_ value: T, artifact: CaptureArtifact? = nil) throws -> JSONValue {
+  static func success<T: Encodable>(_ value: T, artifact: CaptureArtifact? = nil, message: String? = nil) throws -> JSONValue {
     // A successful capture must include renderable pixels, not only a capture ID or path.
     // Otherwise clients can claim success while showing nothing to the user.
     if let artifact {
@@ -242,7 +253,7 @@ enum MCPToolResult {
       structured = .object(root)
     }
     var content: [JSONValue] = [.object([
-      "type": .string("text"), "text": .string(artifact.map(summary) ?? "Request completed."),
+      "type": .string("text"), "text": .string(artifact.map(summary) ?? message ?? "Request completed."),
     ])]
     if let image = artifact?.image, let data = image.base64Data {
       content.append(.object([

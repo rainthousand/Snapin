@@ -89,6 +89,8 @@ cp "$skill_source/references/setup.md" "$skill_destination/references/setup.md"
 # previously delivered artifact. The strict compatibility gate below checks that
 # every remaining dependency still resolves to the OS or the reviewed bundle.
 for binary in "$app/Contents/MacOS/ScreenPin" "$app/Contents/Helpers/snapin-mcp"; do
+    # Swift release builds retain a linker debug map containing absolute source and object paths.
+    /usr/bin/strip -S "$binary"
     while IFS= read -r runtime_path; do
         case "$runtime_path" in
             /Applications/Xcode*.app/Contents/Developer/Toolchains/*.xctoolchain/usr/lib/swift*/macosx|\
@@ -127,11 +129,6 @@ if [ "$actual_payload" != "$expected_payload" ]; then
     exit 1
 fi
 bash scripts/check-release-compatibility.sh "$app"
-# Release binaries must not disclose this builder's user or workspace path.
-if strings "$app/Contents/MacOS/ScreenPin" "$app/Contents/Helpers/snapin-mcp" | grep -Fq "$HOME/"; then
-    echo 'Release blocked: an executable contains the current user home path.' >&2
-    exit 1
-fi
 echo 'Signed build only: not notarized. Local self-signed packages are for this Mac, not trusted public distribution.' >&2
 bash scripts/build-installer.sh "$stage/payload" "$stage/delivery/Snapin.dmg"
 hdiutil verify "$stage/delivery/Snapin.dmg"

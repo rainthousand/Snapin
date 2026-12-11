@@ -42,7 +42,7 @@ Codex 默认每次工具调用等待 60 秒，短于人工长截图的 120 秒�
 
 安装器只写入 skill，不改 Codex 配置或授权开关；MCP 仍需按上面步骤接通。Codex 自动发现新 skill，未出现时重启 Codex。自动发现/按意图匹配不是每轮强制截图。安装包 `integrations/codex` 可单独分发，不包含用户历史或凭据。
 
-## 八个工具（toolset 3）
+## 八个工具（toolset 5）
 
 | 工具 | 用途 |
 | --- | --- |
@@ -51,9 +51,9 @@ Codex 默认每次工具调用等待 60 秒，短于人工长截图的 120 秒�
 | `capture` | 截取当前窗口、当前/全部显示器、指定目标、指定区域，或发起人工框选 |
 | `find_text` | 在已有截图的当前渲染结果中匹配文字，返回真实整行 OCR 框及多个候选 |
 | `get_last_capture` | 获取最近 10 分钟内完成的人工截图；无可用截图时返回空结果 |
-| `edit_capture` | 对内存截图批量增改删标注，撤销/重做，并返回编辑后图片 |
+| `edit_capture` | 按文字加框、高亮、遮盖，或按坐标批量编辑，支持撤销和重做 |
 | `process_capture` | 根据 capture_ids 高清裁剪、两图比较、横向/纵向拼接，返回新截图 ID |
-| `deliver_capture` | 显式复制、贴图、打开可编辑窗口或系统保存对话框 |
+| `deliver_capture` | 复制、贴图、打开编辑器、交互导出或保存为任务附件 |
 
 `capture` 必填 `purpose`，可选 `include_cursor`、`include_ocr`、`preview_file`、`maximum_dimension`（默认 2048，范围 256–4096，不放大原图）。返回原生 MCP 图片内容与尺寸信息；OCR 返回文字及相对返回图片的左上角像素坐标。`capture` 和 `get_last_capture` 的 `preview_file` 默认 false；显式设为 true 时另返回 `image.localPreviewPath` 与到期时间，客户端可用真实路径显示图片。
 
@@ -85,6 +85,14 @@ Codex 默认每次工具调用等待 60 秒，短于人工长截图的 120 秒�
 
 ### 图片编辑
 
+从 1.2.0 起，可让 Snapin 在当前画面上识别指定文字并直接标注。用 `rect` 加框、`ellipse` 圈出、`highlight` 高亮或 `redact` 实心遮盖。请求使用最新的 `expected_revision`。
+
+```json
+{"capture_id":"截图返回的 ID","expected_revision":0,"action":"annotate_text","text_target":{"query":"921878","kind":"rect","id":"build-number"}}
+```
+
+同一段文字出现多次时，Snapin 返回候选、序号和截图版本，图像保持原样。从候选的文字和位置选定目标后，带上相同版本和 `text_target.occurrence`（从 1 开始）再次提交。没有匹配或 OCR 无法可靠给出这段文字的边界时，工具会说明原因。`find_text` 继续提供整行框，适合查找上下文。
+
 `capture` / `get_last_capture` 返回 `editingAvailable: true` 时，使用 `captureID` 调用 `edit_capture`。全部标注坐标为**返回图片左上角像素**，编辑不改变图片尺寸。可用 `rect`、`rounded_rect`、`ellipse`、`arrow`、`line`、`text`、`highlight`、`mosaic`、`blur`、`redact`；形状用 rect，线/箭头用 start/end。颜色为 #RRGGBB，线宽/字号单位为像素。`update` 完整替换同 ID 标注，`delete` 使用 id。
 
 ```json
@@ -106,6 +114,12 @@ Codex 默认每次工具调用等待 60 秒，短于人工长截图的 120 秒�
 含已扁平化遮盖的派生图不允许继续对比，会返回 `UNAVAILABLE`，不要自动重试。直接比较可编辑图时，会排除并遮盖两张图中遮盖区域的并集。
 
 ### 显式交付与人工滚动
+
+要把验收图片放进报告，在 Snapin 设置中选择任务附件目录一次。随后 `deliver_capture` 可以将应用完标注的图片写成独立 PNG，并在 `path` 中返回可长期引用的本地路径。截图 ID 或预览过期不会删除附件。可传文件名，不传则自动命名；已有同名文件会保留。用户可以在设置中更改或清除目录。
+
+```json
+{"capture_id":"截图返回的 ID","expected_revision":1,"action":"attachment","filename":"coverage.png"}
+```
 
 `deliver_capture` 使用 capture_id、action、可选 expected_revision。edit 打开原生编辑器，保留可改的标注；包括遮盖仍可撤销，窗口标题会提醒，不能将其当作扁平脱敏文件。copy / pin / export 接收的是最终扁平像素。export 必须在系统保存对话框中由用户选择路径，无任意路径参数；取消返回 cancelled。pin 可能依用户贴图恢复偏好保存；这不属于默认采集行为。超时断线不能自动重试交付，避免重复副作用。
 

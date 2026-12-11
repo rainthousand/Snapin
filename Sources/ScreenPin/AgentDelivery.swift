@@ -11,14 +11,17 @@ final class AgentDelivery {
   private let onPin: (CGImage) -> Void
   private let authorize: () -> Bool
   private let isEditorOpen: () -> Bool
+  private let attachmentDirectory: () -> TaskAttachmentDirectory?
   private var isDelivering = false
 
   init(onPin: @escaping (CGImage) -> Void = { image in
     let size = CGSize(width: image.width, height: image.height)
     Pin.show(NSImage(cgImage: image, size: size), size: size)
   }, authorize: @escaping () -> Bool = { AppPreferences.shared.agentCaptureEnabled },
-     isEditorOpen: @escaping () -> Bool = { HistoryEditor.shared.isOpen }) {
+     isEditorOpen: @escaping () -> Bool = { HistoryEditor.shared.isOpen },
+     attachmentDirectory: @escaping () -> TaskAttachmentDirectory? = { AppPreferences.shared.taskAttachmentDirectory }) {
     self.onPin = onPin; self.authorize = authorize; self.isEditorOpen = isEditorOpen
+    self.attachmentDirectory = attachmentDirectory
   }
 
   func deliver(_ request: DeliverCaptureRequest, snapshot: AgentEditResult) async throws -> DeliveryResult {
@@ -65,6 +68,22 @@ final class AgentDelivery {
       }
     case .pin:
       onPin(snapshot.image)
+    case .attachment:
+      guard let directory = attachmentDirectory() else {
+        throw AgentError(code: .consentRequired,
+          message: "Choose a task attachments folder in Snapin Settings (任务附件) before saving attachments.",
+          details: ["reason": .string("attachment_folder_not_configured")])
+      }
+      let staged = try await ImageDelivery.prepareValue {
+        let data = try ImageEncoding.png(snapshot.image)
+        try Task.checkCancellation()
+        return try StagedTaskAttachment(data: data, directory: directory)
+      }
+      try checkAuthorization()
+      guard attachmentDirectory() == directory else {
+        throw AgentError(code: .consentRequired, message: "Task attachments folder selection changed. Nothing was saved.")
+      }
+      result.path = try staged.publish(filename: request.filename).path
     case .export:
       let panel = NSSavePanel()
       panel.allowedContentTypes = [.png]

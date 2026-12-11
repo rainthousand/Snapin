@@ -121,6 +121,7 @@ final class App: NSObject, NSApplicationDelegate {
       // Only a small synthetic in-memory sample is used; never capture the screen or ask
       // for recording permission. Keep the Vision cold start off the first real OCR action.
       VisionOCRService.prepare()
+      PinTextPrewarm.shared.schedule()
       Pin.restoreSavedPins()
       OCRFlow.shared.onReselect = { [weak self] in
         self?.capture.cancel()

@@ -181,21 +181,29 @@ actor AgentEditStore {
     return AgentEditResult(image: output, artifact: artifact)
   }
 
-  func edit(_ request: EditCaptureRequest) throws -> AgentEditResult {
+  func edit(_ request: EditCaptureRequest) async throws -> AgentEditResult {
     try Task.checkCancellation()
     try request.validate()
-    prune()
-    guard var entry = entries[request.captureID] else {
-      throw AgentError(code: .expired, message: "Editable capture expired or was evicted. Capture again.")
+    var expected = request.expectedRevision
+    var operations = request.operations
+    if let target = request.textTarget {
+      let snap = try snapshot(captureID: request.captureID, expectedRevision: expected)
+      let revision = snap.artifact.revision ?? 0
+      let matches = try await AgentTextAnnotation.matches(in: snap.image, target: target)
+      // The caller can opt out, the capture can expire, or another edit can arrive during OCR.
+      // Revalidate before returning even candidate text, and before applying coordinates.
+      _ = try lookup(request.captureID, revision: revision)
+      let annotation = try AgentTextAnnotation.annotation(target, matches: matches,
+        size: CGSize(width: snap.image.width, height: snap.image.height), revision: revision)
+      operations = [CaptureEditOperation(action: .add, annotation: annotation)]
+      expected = revision
     }
-    if let revision = request.expectedRevision, revision != entry.artifact.revision {
-      throw AgentError(code: .invalidRequest, message: "Capture revision changed. Use the latest returned revision.")
-    }
+    var entry = try lookup(request.captureID, revision: expected)
     let previous = entry.artifact.annotations ?? []
     var annotations = previous
     switch request.action {
-    case .apply:
-      for operation in request.operations {
+    case .apply, .annotateText:
+      for operation in operations {
         switch operation.action {
         case .add, .update:
           guard let annotation = operation.annotation else {

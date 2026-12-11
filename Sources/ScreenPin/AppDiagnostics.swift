@@ -137,7 +137,7 @@ enum DiagnosticExportWriter {
       url.lastPathComponent != ".", url.lastPathComponent != ".." else {
       throw DiagnosticExportError.invalidDestination
     }
-    let directory = try openDirectory(url.deletingLastPathComponent())
+    let directory = try SecureDirectoryDescriptor.openDirectory(url.deletingLastPathComponent())
     defer { close(directory) }
     let name = url.lastPathComponent
     try validateDestination(name, in: directory)
@@ -183,7 +183,12 @@ enum DiagnosticExportWriter {
     }
   }
 
-  private static func openDirectory(_ url: URL) throws -> Int32 {
+}
+
+/// Open a user-selected absolute directory, traversing every component without following links.
+enum SecureDirectoryDescriptor {
+  static func openDirectory(_ url: URL) throws -> Int32 {
+    guard url.isFileURL, url.path.hasPrefix("/") else { throw DiagnosticExportError.unsafeDestination }
     var descriptor = open("/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
     guard descriptor >= 0 else { throw DiagnosticExportError.writeFailed }
     var components = Array(url.pathComponents.dropFirst())

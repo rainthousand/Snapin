@@ -5,6 +5,28 @@ import XCTest
 
 final class PinPolishTests: XCTestCase {
   @MainActor
+  func testZoomPercentageRemainsOnScreenForOversizedPin() throws {
+    _ = NSApplication.shared
+    let screen = try XCTUnwrap(NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+      ?? NSScreen.main).visibleFrame
+    let size = CGSize(width: screen.width / 3, height: screen.height / 3)
+    let center = CGPoint(x: screen.midX, y: screen.midY)
+    let window = PinPanel(contentRect: CGRect(
+      x: center.x - size.width / 2, y: center.y - size.height / 2,
+      width: size.width, height: size.height), styleMask: [.borderless], backing: .buffered, defer: false)
+    let view = PinView(image: NSImage(size: size))
+    window.contentView = view
+    view.resize(to: 5, anchor: center)
+    view.layoutSubtreeIfNeeded()
+
+    XCTAssertLessThan(window.frame.minX, screen.minX)
+    XCTAssertLessThan(window.frame.minY, screen.minY)
+    let badge = try XCTUnwrap(view.subviews.compactMap { $0 as? NSTextField }.first)
+    XCTAssertEqual(badge.stringValue, "500%")
+    XCTAssertTrue(screen.contains(window.convertToScreen(view.convert(badge.frame, to: nil))))
+  }
+
+  @MainActor
   func testTinyPinUsesWholeSurfaceForDraggingAndKeepsCloseMenuAvailable() {
     _ = NSApplication.shared
     let view = PinView(image: NSImage(size: CGSize(width: 200, height: 200)))

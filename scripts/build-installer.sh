@@ -25,22 +25,21 @@ cleanup() {
     done < "$artwork/create-dmg.log"
   fi
   # Only generated artwork in our validated temporary directory is disposable.
-  rm -f "$artwork/installer-1x.png" "$artwork/installer-2x.png" "$artwork/background.tiff" "$artwork/create-dmg.log" "$artwork/hdiutil-attach.log" "$artwork/bin/hdiutil"
+  rm -f "$artwork/background.tiff" "$artwork/create-dmg.log" "$artwork/hdiutil-attach.log" "$artwork/bin/hdiutil"
   rmdir "$artwork/bin" 2>/dev/null || true
   rmdir "$artwork" 2>/dev/null || true
   return "$result"
 }
 trap cleanup EXIT
-swift "$root/scripts/render-installer.swift" "$artwork"
-tiffutil -cathidpicheck "$artwork/installer-1x.png" "$artwork/installer-2x.png" \
-  -out "$artwork/background.tiff"
+layout=$(swift "$root/scripts/render-installer.swift" "$artwork")
+read -r width height icon_size app_x folder_x icon_y <<< "$layout"
 mkdir "$artwork/bin"
 cp "$root/scripts/packaging-hdiutil.sh" "$artwork/bin/hdiutil"
 chmod 700 "$artwork/bin/hdiutil"
 env SNAPIN_DMG_TRACE_DIR="$artwork" PATH="$artwork/bin:$PATH" create-dmg --volname Snapin --volicon "$root/Resources/AppIcon.icns" \
   --background "$artwork/background.tiff" \
-  --window-pos 240 160 --window-size 720 440 \
-  --icon-size 96 --text-size 13 \
-  --icon Snapin.app 180 226 --hide-extension Snapin.app \
-  --app-drop-link 540 226 --format UDZO --filesystem HFS+ \
+  --window-pos 240 160 --window-size "$width" "$height" \
+  --icon-size "$icon_size" --text-size 13 \
+  --icon Snapin.app "$app_x" "$icon_y" --hide-extension Snapin.app \
+  --app-drop-link "$folder_x" "$icon_y" --format UDZO --filesystem HFS+ \
   "$destination" "$payload" | tee "$artwork/create-dmg.log"

@@ -1,64 +1,67 @@
-// Native vector artwork for the Finder installation window, rendered at 1x and 2x.
-// Keep text and placement in points, matching build-installer.sh's Finder icon coordinates.
+// Finder positions and artwork share a point-based coordinate system from the top left.
 import AppKit
 
 let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-let size = CGSize(width: 720, height: 440)
-for scale in [1, 2] {
-  let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil,
-    pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
-    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-  bitmap.size = size
-  let context = NSGraphicsContext(bitmapImageRep: bitmap)!
+let width = 544, height = 272, titleBar = 32
+let appX = 136, folderX = width - appX, iconY = 148, iconSize = 88
+let canvas = CGRect(x: 0, y: 0, width: width, height: height)
+
+func color(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, alpha: CGFloat = 1) -> NSColor {
+  NSColor(srgbRed: red / 255, green: green / 255, blue: blue / 255, alpha: alpha)
+}
+
+func render(scale: Int) -> NSBitmapImageRep {
+  let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width * scale,
+    pixelsHigh: height * scale, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+    isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+  bitmap.size = canvas.size
   NSGraphicsContext.saveGraphicsState()
+  defer { NSGraphicsContext.restoreGraphicsState() }
+  // AppKit has already installed a 2× CTM for a Retina representation of this point size.
+  let context = NSGraphicsContext(bitmapImageRep: bitmap)!
   NSGraphicsContext.current = context
-  context.cgContext.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
   context.shouldAntialias = true
 
-  let canvas = NSBezierPath(rect: CGRect(origin: .zero, size: size))
-  NSGradient(starting: NSColor(white: 1, alpha: 1),
-    ending: NSColor(white: 0.955, alpha: 1))!.draw(in: canvas, angle: -90)
+  color(249, 249, 250).setFill()
+  canvas.fill()
 
-  func text(_ value: String, top: CGFloat, font: NSFont, gray: CGFloat) {
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.alignment = .center
-    (value as NSString).draw(in: CGRect(x: 32, y: size.height - top - 40,
-      width: size.width - 64, height: 40), withAttributes: [
-        .font: font, .foregroundColor: NSColor(white: gray, alpha: 1),
-        .paragraphStyle: paragraph,
-      ])
-  }
-  text("安装 Snapin", top: 44, font: .systemFont(ofSize: 28, weight: .semibold), gray: 0.14)
-  text("将 Snapin 拖入「应用程序」", top: 91,
-    font: .systemFont(ofSize: 14, weight: .regular), gray: 0.43)
+  let instruction = NSAttributedString(string: "将 Snapin 拖入「应用程序」", attributes: [
+    .font: NSFont.systemFont(ofSize: 21, weight: .semibold),
+    .foregroundColor: color(37, 39, 44),
+  ])
+  let textSize = instruction.size()
+  instruction.draw(at: CGPoint(x: (canvas.width - textSize.width) / 2,
+    y: canvas.height - 40 - textSize.height / 2))
 
-  // Quiet landing areas; the actual draggable icons and filenames belong to Finder.
-  for x: CGFloat in [180, 540] {
-    let tile = NSBezierPath(roundedRect: CGRect(x: x - 76, y: 440 - 226 - 70,
-      width: 152, height: 140), xRadius: 28, yRadius: 28)
-    NSColor(white: 1, alpha: 0.75).setFill()
-    tile.fill()
-    NSColor(white: 0, alpha: 0.035).setStroke()
-    tile.lineWidth = 1
-    tile.stroke()
-  }
+  // Both native icons and their native filename labels sit inside this single surface.
+  let tray = NSBezierPath(roundedRect: CGRect(x: 22.5, y: 22.5,
+    width: canvas.width - 45, height: canvas.height - 98), xRadius: 21, yRadius: 21)
+  NSGradient(starting: color(255, 255, 255), ending: color(236, 241, 248))!
+    .draw(in: tray, angle: -16)
+  color(103, 119, 143, alpha: 0.14).setStroke()
+  tray.lineWidth = 1
+  tray.stroke()
+
+  let midX = CGFloat(appX + folderX) / 2
+  let midY = canvas.height - CGFloat(iconY)
   let arrow = NSBezierPath()
-  let y: CGFloat = 440 - 226
-  arrow.move(to: CGPoint(x: 336, y: y))
-  arrow.line(to: CGPoint(x: 384, y: y))
-  arrow.move(to: CGPoint(x: 376, y: y + 8))
-  arrow.line(to: CGPoint(x: 384, y: y))
-  arrow.line(to: CGPoint(x: 376, y: y - 8))
-  arrow.lineWidth = 1.8
+  arrow.move(to: CGPoint(x: midX - 19, y: midY))
+  arrow.line(to: CGPoint(x: midX + 18, y: midY))
+  arrow.move(to: CGPoint(x: midX + 11, y: midY + 7))
+  arrow.line(to: CGPoint(x: midX + 18, y: midY))
+  arrow.line(to: CGPoint(x: midX + 11, y: midY - 7))
+  arrow.lineWidth = 2.25
   arrow.lineCapStyle = .round
   arrow.lineJoinStyle = .round
-  NSColor(white: 0.60, alpha: 1).setStroke()
+  color(109, 123, 144).setStroke()
   arrow.stroke()
-  text("已安装？拖入后选择「替换」", top: 357,
-    font: .systemFont(ofSize: 12, weight: .regular), gray: 0.53)
   context.flushGraphics()
-  NSGraphicsContext.restoreGraphicsState()
-  try bitmap.representation(using: .png, properties: [:])!.write(
-    to: output.appendingPathComponent("installer-\(scale)x.png"))
+  return bitmap
 }
+
+// Preserve the point size of each representation in the TIFF that Finder actually reads.
+let representations = [1, 2].map(render)
+let tiff = NSBitmapImageRep.representationOfImageReps(in: representations, using: .tiff,
+  properties: [.compressionMethod: NSNumber(value: NSBitmapImageRep.TIFFCompression.lzw.rawValue)])!
+try tiff.write(to: output.appendingPathComponent("background.tiff"), options: .atomic)
+print(width, height + titleBar, iconSize, appX, folderX, iconY)

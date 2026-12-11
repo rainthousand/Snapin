@@ -18,8 +18,12 @@ Open3.popen3(binary) do |input, output, errors, child|
     tools = request.call(jsonrpc: '2.0', id: 2, method: 'tools/list')
     names = tools.fetch('result').fetch('tools').map { |tool| tool.fetch('name') }.sort
     raise "wrong tool catalog: #{names}" unless names == %w[capture deliver_capture edit_capture find_text get_last_capture list_capture_targets process_capture screen_status]
-    raise 'wrong helper version' unless initialized.dig('result', 'serverInfo', 'version') == '1.1.1'
+    raise 'wrong helper version' unless initialized.dig('result', 'serverInfo', 'version') == '1.2.0'
     catalog = tools.fetch('result').fetch('tools').to_h { |tool| [tool.fetch('name'), tool] }
+    edit = catalog.fetch('edit_capture').fetch('inputSchema').fetch('properties')
+    delivery = catalog.fetch('deliver_capture').fetch('inputSchema').fetch('properties')
+    raise 'missing text annotation' unless edit.fetch('action').fetch('enum').include?('annotate_text') && edit.key?('text_target')
+    raise 'missing task attachment' unless delivery.fetch('action').fetch('enum').include?('attachment') && delivery.key?('filename')
     raise 'capture missing text wait' unless catalog.dig('capture', 'inputSchema', 'properties', 'wait_for_text')
     kinds = catalog.dig('edit_capture', 'inputSchema', 'properties', 'operations', 'items', 'oneOf', 0, 'properties', 'annotation', 'properties', 'kind', 'enum')
     raise 'missing annotation kinds' unless %w[number spotlight].all? { |kind| kinds.include?(kind) }

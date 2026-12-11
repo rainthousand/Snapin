@@ -61,6 +61,7 @@ begin
 
   binaries = [app + '/Contents/MacOS/ScreenPin', app + '/Contents/Helpers/snapin-mcp']
   binaries.each do |binary|
+    raise "Builder home path in #{File.basename(binary)}" if File.binread(binary).include?((Dir.home + '/').b)
     run('/usr/bin/lipo', binary, '-verify_arch', 'arm64')
     load_commands = run('/usr/bin/otool', '-arch', 'arm64', '-l', binary)
     # LC_BUILD_VERSION is emitted for both Swift targets; do not accidentally

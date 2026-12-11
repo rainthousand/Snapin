@@ -170,5 +170,5 @@ final class BrokerConnectionReliabilityTests: XCTestCase {
 }
 
 private extension CaptureDeliveryAction {
-  static var allTestActions: [Self] { [.copy, .pin, .edit, .export] }
+  static var allTestActions: [Self] { [.copy, .pin, .edit, .export, .attachment] }
 }

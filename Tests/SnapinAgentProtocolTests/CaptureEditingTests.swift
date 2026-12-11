@@ -59,3 +59,20 @@ import Testing
     #expect(throws: AgentError.self) { try JSONDecoder().decode(EditCaptureRequest.self, from: Data(json.utf8)) }
   }
 }
+
+@Test func textAnnotationRoundTripsAndRejectsAmbiguousInputContracts() throws {
+  let good = EditCaptureRequest(captureID: "cap", action: .annotateText, expectedRevision: 0,
+    textTarget: .init(id: "test", kind: .highlight, query: "921878", occurrence: 2))
+  #expect(try JSONDecoder().decode(EditCaptureRequest.self, from: JSONEncoder().encode(good)) == good)
+  for json in [
+    #"{"capture_id":"cap","action":"annotate_text"}"#,
+    #"{"capture_id":"cap","action":"undo","text_target":{"id":"m","kind":"rect","query":"text"}}"#,
+    #"{"capture_id":"cap","action":"annotate_text","text_target":{"id":"m","kind":"rect","query":"text","occurrence":2}}"#,
+    #"{"capture_id":"cap","action":"annotate_text","text_target":{"id":"m","kind":"rect","query":"  "}}"#,
+    #"{"capture_id":"cap","action":"annotate_text","text_target":{"id":"m","kind":"blur","query":"text"}}"#,
+    #"{"capture_id":"cap","action":"annotate_text","text_target":{"id":"m","kind":"rect","query":"text","x":0}}"#,
+    #"{"capture_id":"cap","action":"annotate_text","text_target":{"id":"m","kind":"rect","query":"t"},"operations":[{"action":"delete","id":"x"}]}"#
+  ] {
+    #expect(throws: AgentError.self) { try JSONDecoder().decode(EditCaptureRequest.self, from: Data(json.utf8)) }
+  }
+}

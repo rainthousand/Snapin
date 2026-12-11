@@ -63,28 +63,46 @@ public struct ProcessCaptureRequest: Codable, Equatable, Sendable {
   }
 }
 
-public enum CaptureDeliveryAction: String, Codable, Sendable { case edit, copy, pin, export }
+public enum CaptureDeliveryAction: String, Codable, Sendable { case edit, copy, pin, export, attachment }
 public enum CaptureDeliveryStatus: String, Codable, Sendable { case completed, cancelled }
 public struct DeliverCaptureRequest: Codable, Equatable, Sendable {
   public var captureID: String
   public var action: CaptureDeliveryAction
   public var expectedRevision: Int?
-  public init(captureID: String, action: CaptureDeliveryAction, expectedRevision: Int? = nil) {
+  public var filename: String?
+  public init(captureID: String, action: CaptureDeliveryAction, expectedRevision: Int? = nil, filename: String? = nil) {
     self.captureID = captureID; self.action = action; self.expectedRevision = expectedRevision
+    self.filename = filename
   }
-  private enum CodingKeys: String, CodingKey { case captureID = "capture_id", action, expectedRevision = "expected_revision" }
+  private enum CodingKeys: String, CodingKey { case captureID = "capture_id", action, expectedRevision = "expected_revision", filename }
   public init(from decoder: Decoder) throws {
-    try rejectUnknownEditFields(decoder, allowed: ["capture_id", "action", "expected_revision"])
+    try rejectUnknownEditFields(decoder, allowed: ["capture_id", "action", "expected_revision", "filename"])
     let c = try decoder.container(keyedBy: CodingKeys.self)
     captureID = try c.decode(String.self, forKey: .captureID)
     action = try c.decode(CaptureDeliveryAction.self, forKey: .action)
     expectedRevision = try c.decodeIfPresent(Int.self, forKey: .expectedRevision)
+    filename = try c.decodeIfPresent(String.self, forKey: .filename)
     try validate()
   }
   public func validate() throws {
     guard CaptureAnnotation.validID(captureID), expectedRevision.map({ $0 >= 0 }) ?? true else {
       throw AgentError(code: .invalidRequest, message: "Invalid capture ID or revision.")
     }
+    if let filename {
+      guard action == .attachment, Self.validAttachmentFilename(filename) else {
+        throw AgentError(code: .invalidRequest, message: "Use filename only for attachment. Supply a PNG basename, without a path.")
+      }
+    }
+  }
+
+  public static func validAttachmentFilename(_ name: String) -> Bool {
+    let stem = name.lowercased().hasSuffix(".png") ? String(name.dropLast(4)) : name
+    let characters = CharacterSet.alphanumerics.union(.nonBaseCharacters)
+      .union(CharacterSet(charactersIn: " -_."))
+    return !stem.isEmpty && name.utf8.count <= 180 && !stem.hasPrefix(".") && !stem.hasSuffix(".")
+      && !name.contains("..") && stem == stem.trimmingCharacters(in: .whitespacesAndNewlines)
+      && (name.lowercased().hasSuffix(".png") || !stem.contains("."))
+      && stem.unicodeScalars.allSatisfy(characters.contains)
   }
 }
 public struct DeliveryResult: Codable, Equatable, Sendable {

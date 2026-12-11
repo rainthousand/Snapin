@@ -9,6 +9,7 @@ final class PinRecovery {
   struct Input: @unchecked Sendable {
     let id: UUID
     let image: CGImage
+    let logicalSize: CGSize
     let frame: CGRect
     let alpha: CGFloat
     let floating: Bool
@@ -25,6 +26,7 @@ final class PinRecovery {
   }
   private struct RestoredPayload: Sendable {
     let image: CGImage
+    let logicalSize: CGSize
     let frame: CGRect
     let alpha: CGFloat
     let floating: Bool
@@ -33,6 +35,7 @@ final class PinRecovery {
   }
   private struct Record: Codable, Sendable {
     let id: UUID
+    let logicalSize: CGSize?
     let frame: [Double]
     let alpha: Double
     let floating: Bool
@@ -90,8 +93,7 @@ final class PinRecovery {
         completion(payloads.map { payload in
           // Pixel decoding has already happened on the utility task. Creating the AppKit wrapper
           // here is cheap and keeps NSImage confined to the main actor.
-          let image = NSImage(cgImage: payload.image,
-            size: CGSize(width: payload.image.width, height: payload.image.height))
+          let image = NSImage(cgImage: payload.image, size: payload.logicalSize)
           return Restored(image: image, frame: payload.frame, alpha: payload.alpha,
             floating: payload.floating, allSpaces: payload.allSpaces, groupID: payload.groupID)
         })
@@ -121,7 +123,7 @@ final class PinRecovery {
         // write rather than only when the file is first created.
         try fileManager.setAttributes([.posixPermissions: NSNumber(value: 0o600)],
           ofItemAtPath: imageURL.path)
-        records.append(Record(id: input.id,
+        records.append(Record(id: input.id, logicalSize: input.logicalSize,
           frame: [input.frame.minX, input.frame.minY, input.frame.width, input.frame.height],
           alpha: input.alpha, floating: input.floating, allSpaces: input.allSpaces,
           groupID: input.groupID))
@@ -153,7 +155,16 @@ final class PinRecovery {
           kCGImageSourceShouldCacheImmediately: true,
         ] as CFDictionary)
       else { return nil }
-      return RestoredPayload(image: image,
+      // Old manifests only recorded pixel dimensions via the PNG. Preserve their original
+      // interpretation when no point size was saved, regardless of the current display scale.
+      let logicalSize: CGSize
+      if let size = record.logicalSize, size.width.isFinite, size.width > 0,
+        size.height.isFinite, size.height > 0 {
+        logicalSize = size
+      } else {
+        logicalSize = CGSize(width: image.width, height: image.height)
+      }
+      return RestoredPayload(image: image, logicalSize: logicalSize,
         frame: CGRect(x: record.frame[0], y: record.frame[1], width: record.frame[2], height: record.frame[3]),
         alpha: record.alpha, floating: record.floating, allSpaces: record.allSpaces,
         groupID: record.groupID)

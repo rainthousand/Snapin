@@ -86,7 +86,42 @@ public struct CaptureAnnotation: Codable, Equatable, Sendable {
   }
 }
 
-public enum CaptureEditAction: String, Codable, Sendable { case apply, undo, redo }
+public enum CaptureEditAction: String, Codable, Sendable { case apply, undo, redo, annotateText = "annotate_text" }
+
+public struct TextAnnotationTarget: Codable, Equatable, Sendable {
+  public static let maximumCandidates = 32
+  public let id: String
+  public let kind: CaptureAnnotationKind
+  public let query: String
+  public let occurrence: Int?
+  public let caseSensitive: Bool
+
+  public init(id: String, kind: CaptureAnnotationKind, query: String, occurrence: Int? = nil,
+    caseSensitive: Bool = false) {
+    self.id = id; self.kind = kind; self.query = query
+    self.occurrence = occurrence; self.caseSensitive = caseSensitive
+  }
+
+  private enum CodingKeys: String, CodingKey { case id, kind, query, occurrence, caseSensitive = "case_sensitive" }
+  public init(from decoder: Decoder) throws {
+    try rejectUnknownEditFields(decoder, allowed: ["id", "kind", "query", "occurrence", "case_sensitive"])
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    try self.init(id: c.decode(String.self, forKey: .id), kind: c.decode(CaptureAnnotationKind.self, forKey: .kind),
+      query: c.decode(String.self, forKey: .query), occurrence: c.decodeIfPresent(Int.self, forKey: .occurrence),
+      caseSensitive: c.decodeIfPresent(Bool.self, forKey: .caseSensitive) ?? false)
+  }
+
+  func validate(expectedRevision: Int?) throws {
+    guard CaptureAnnotation.validID(id), [.rect, .ellipse, .highlight, .redact].contains(kind),
+      (1...240).contains(query.count), query.utf8.count <= 1024,
+      query.rangeOfCharacter(from: .controlCharacters) == nil,
+      !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      occurrence.map({ (1...Self.maximumCandidates).contains($0) && expectedRevision != nil }) ?? true else {
+      throw AgentError(code: .invalidRequest, message: "Invalid text target. Use one literal query, a supported mark and a stable ID. An occurrence requires its expected_revision.")
+    }
+  }
+}
+
 public enum CaptureEditOperationAction: String, Codable, Sendable { case add, update, delete }
 public struct CaptureEditOperation: Codable, Equatable, Sendable {
   public var action: CaptureEditOperationAction
@@ -110,32 +145,36 @@ public struct EditCaptureRequest: Codable, Equatable, Sendable {
   public var captureID: String
   public var action: CaptureEditAction
   public var operations: [CaptureEditOperation]
+  public var textTarget: TextAnnotationTarget?
   public var previewFile: Bool
   public var expectedRevision: Int?
   public init(captureID: String, action: CaptureEditAction = .apply,
-    operations: [CaptureEditOperation] = [], previewFile: Bool = false, expectedRevision: Int? = nil) {
-    self.captureID = captureID; self.action = action; self.operations = operations
+    operations: [CaptureEditOperation] = [], previewFile: Bool = false, expectedRevision: Int? = nil,
+    textTarget: TextAnnotationTarget? = nil) {
+    self.captureID = captureID; self.action = action; self.operations = operations; self.textTarget = textTarget
     self.previewFile = previewFile; self.expectedRevision = expectedRevision
   }
   private enum CodingKeys: String, CodingKey {
-    case captureID = "capture_id", action, operations, previewFile = "preview_file", expectedRevision = "expected_revision"
+    case captureID = "capture_id", action, operations, textTarget = "text_target", previewFile = "preview_file", expectedRevision = "expected_revision"
   }
   public init(from decoder: Decoder) throws {
-    try rejectUnknownEditFields(decoder, allowed: ["capture_id", "action", "operations", "preview_file", "expected_revision"])
+    try rejectUnknownEditFields(decoder, allowed: ["capture_id", "action", "operations", "text_target", "preview_file", "expected_revision"])
     let c = try decoder.container(keyedBy: CodingKeys.self)
     captureID = try c.decode(String.self, forKey: .captureID)
     action = try c.decodeIfPresent(CaptureEditAction.self, forKey: .action) ?? .apply
     operations = try c.decodeIfPresent([CaptureEditOperation].self, forKey: .operations) ?? []
+    textTarget = try c.decodeIfPresent(TextAnnotationTarget.self, forKey: .textTarget)
     previewFile = try c.decodeIfPresent(Bool.self, forKey: .previewFile) ?? false
     expectedRevision = try c.decodeIfPresent(Int.self, forKey: .expectedRevision)
     try validate()
   }
   public func validate() throws {
     guard CaptureAnnotation.validID(captureID), expectedRevision.map({ $0 >= 0 }) ?? true,
-      operations.count <= 100,
+      (action == .annotateText) == (textTarget != nil), operations.count <= 100,
       action == .apply ? !operations.isEmpty : operations.isEmpty else {
-      throw AgentError(code: .invalidRequest, message: "Invalid capture ID, revision, or edit batch (1–100 operations; undo/redo accept none).")
+      throw AgentError(code: .invalidRequest, message: "Invalid capture ID, revision or edit arguments. Apply takes 1–100 operations; annotate_text takes a text_target only.")
     }
+    try textTarget?.validate(expectedRevision: expectedRevision)
     for op in operations {
       switch op.action {
       case .add, .update:

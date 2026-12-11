@@ -14,8 +14,8 @@ const execute = promisify(execFile);
 const installedApp = '/Applications/Snapin.app';
 const installedHelper = `${installedApp}/Contents/Helpers/snapin-mcp`;
 const fixtureExecutableName = 'SnapinCaptureFixture';
-const expectedVersion = '1.1.1';
-const expectedToolset = '4';
+const expectedVersion = '1.2.0';
+const expectedToolset = '5';
 const maximumFrameBytes = 21 * 1024 * 1024;
 const maximumPNGBytes = 12 * 1024 * 1024;
 const iterations = 5;
@@ -38,7 +38,8 @@ for (let index = 0; index < args.length; index += 1) {
 ensure(!suppliedInitialVersion || waitForUpgrade, '--initial-version requires the upgrade continuation check.');
 // A pre-upgrade helper keeps its own catalog metadata even when it relays to the new app.
 const initialToolset = ['1.0.0', '1.0.1'].includes(initialVersion) ? '2'
-  : initialVersion.startsWith('1.0.') ? '3' : expectedToolset;
+  : initialVersion.startsWith('1.0.') ? '3'
+  : initialVersion.startsWith('1.1.') ? '4' : expectedToolset;
 ensure(Number.isSafeInteger(fixturePID) && fixturePID > 0 && fixturePID <= 0x7fffffff,
   'A live synthetic fixture PID is required; no frontmost/display fallback is permitted.');
 

@@ -1,5 +1,6 @@
 import AppKit
 @preconcurrency import ScreenCaptureKit
+import SnapinAgentProtocol
 
 /// Read-only capture primitives used by the in-app Agent broker. Opaque target tokens expire and
 /// are bound to the target's owner and geometry, so callers cannot retain raw WindowServer IDs.
@@ -45,12 +46,21 @@ enum AgentCapture {
 
   struct Result: @unchecked Sendable {
     let image: CGImage
-    let application: String?
-    let bundleIdentifier: String?
-    let window: String?
-    let display: String?
     let frame: CGRect
     let scale: CGFloat
+    let target: CaptureTargetDescriptor?
+
+    init(image: CGImage, frame: CGRect, scale: CGFloat, kind: CaptureTargetKind? = nil,
+      name: String? = nil, application: String? = nil, bundleIdentifier: String? = nil,
+      isFrontmost: Bool = false) {
+      self.image = image; self.frame = frame; self.scale = scale
+      target = kind.map {
+        CaptureTargetDescriptor(token: "", kind: $0, name: name, applicationName: application,
+          bundleIdentifier: bundleIdentifier,
+          framePoints: RectValue(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height),
+          scale: Double(scale), isFrontmost: isFrontmost)
+      }
+    }
   }
 
   private struct WindowGrant {
@@ -89,9 +99,8 @@ enum AgentCapture {
       displayGrants.removeAll(keepingCapacity: true)
     }
     let expiresAt = now.addingTimeInterval(targetTTL)
-    let mouse = NSEvent.mouseLocation
-    let frontmostPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
     let geometries = DesktopCapture.displays()
+    let currentDisplayID = currentDisplay(in: geometries, pointer: NSEvent.mouseLocation)?.id
     let screensByID = Dictionary(uniqueKeysWithValues: NSScreen.screens.compactMap { screen in
       (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
         .map { ($0.uint32Value, screen) }
@@ -103,7 +112,7 @@ enum AgentCapture {
         scale: geometry.scale, expiresAt: expiresAt)
       displays.append(Display(token: token, id: geometry.id,
         name: screensByID[geometry.id]?.localizedName, frame: geometry.frame, scale: geometry.scale,
-        isCurrent: geometry.frame.contains(mouse)))
+        isCurrent: geometry.id == currentDisplayID))
     }
 
     let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -112,6 +121,11 @@ enum AgentCapture {
       return DesktopCapture.validWindowID(window.windowNumber)
     })
     let primaryTop = NSScreen.screens.first?.frame.maxY ?? 0
+    // ScreenCaptureKit does not promise z-order. Use the same WindowServer snapshot for
+    // ordering and selection, including windows ineligible for capture.
+    let ordered = orderedWindows()
+    let frontmost = frontmostWindowID(in: ordered,
+      activePID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
     var windows: [Window] = []
     for item in content.windows {
       guard let application = item.owningApplication,
@@ -127,11 +141,8 @@ enum AgentCapture {
       windows.append(Window(token: token, id: item.windowID, processID: application.processID,
         application: application.applicationName, bundleIdentifier: application.bundleIdentifier,
         title: item.title, frame: frame, scale: scale,
-        isFrontmost: application.processID == frontmostPID))
+        isFrontmost: item.windowID == frontmost))
     }
-    // SCShareableContent does not promise z-order. WindowServer supplies front-to-back order.
-    let ordered = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-      kCGNullWindowID) as? [[String: Any]] ?? []
     let ranks = Dictionary(ordered.enumerated().compactMap { index, item in
       (item[kCGWindowNumber as String] as? NSNumber).map { ($0.uint32Value, index) }
     }, uniquingKeysWith: min)
@@ -155,7 +166,8 @@ enum AgentCapture {
         throw AgentCaptureError.targetNotFound
       }
       return try await captureWindow(window.id, expectedPID: window.processID,
-        expectedFrame: window.frame, includeCursor: includeCursor, content: snapshot.content)
+        expectedFrame: window.frame, includeCursor: includeCursor, content: snapshot.content,
+        requireFrontmost: true)
     case .window(let token):
       guard let grant = windowGrants[token], grant.expiresAt > now else {
         throw AgentCaptureError.expiredTarget
@@ -170,16 +182,14 @@ enum AgentCapture {
         expectedScale: grant.scale,
         includeCursor: includeCursor)
     case .currentDisplay:
-      let snapshot = try await DesktopCapture.capture(includeCursor: includeCursor)
-      let geometry = DesktopCapture.displays().first(where: { $0.frame == snapshot.frame })
-      return Result(image: snapshot.image, application: nil, bundleIdentifier: nil, window: nil,
-        display: displayName(for: geometry?.id), frame: snapshot.frame,
-        scale: geometry?.scale ?? inferredScale(snapshot.image, frame: snapshot.frame))
+      guard let current = currentDisplay(in: DesktopCapture.displays(), pointer: NSEvent.mouseLocation)
+      else { throw AgentCaptureError.targetNotFound }
+      return try await captureDisplay(id: current.id, expectedFrame: current.frame, expectedScale: current.scale,
+        includeCursor: includeCursor)
     case .allDisplays:
       let snapshot = try await DesktopCapture.capture(allDisplays: true, includeCursor: includeCursor)
-      return Result(image: snapshot.image, application: nil, bundleIdentifier: nil, window: nil,
-        display: "All Displays", frame: snapshot.frame,
-        scale: inferredScale(snapshot.image, frame: snapshot.frame))
+      return Result(image: snapshot.image, frame: snapshot.frame,
+        scale: inferredScale(snapshot.image, frame: snapshot.frame), kind: .display, name: "All Displays")
     case .region(let requested, let token):
       guard let grant = displayGrants[token], grant.expiresAt > now else {
         throw AgentCaptureError.expiredTarget
@@ -202,9 +212,9 @@ enum AgentCapture {
       else {
         throw AgentCaptureError.invalidRegion
       }
-      return Result(image: cropped, application: nil, bundleIdentifier: nil, window: nil,
-        display: displayName(for: grant.id), frame: requested,
-        scale: inferredScale(cropped, frame: requested))
+      return Result(image: cropped, frame: requested, scale: inferredScale(cropped, frame: requested),
+        kind: .display, name: displayName(for: grant.id),
+        isFrontmost: !spansDisplays && grant.id == currentDisplay(in: displays, pointer: NSEvent.mouseLocation)?.id)
     }
   }
 
@@ -232,18 +242,20 @@ enum AgentCapture {
     id: CGDirectDisplayID, expectedFrame: CGRect, expectedScale: CGFloat? = nil,
     includeCursor: Bool
   ) async throws -> Result {
-    guard let geometry = DesktopCapture.displays().first(where: { $0.id == id }),
+    let displays = DesktopCapture.displays()
+    guard let geometry = displays.first(where: { $0.id == id }),
       approximatelyEqual(geometry.frame, expectedFrame),
       expectedScale.map({ abs($0 - geometry.scale) < 0.001 }) ?? true
     else { throw AgentCaptureError.targetChanged }
     let snapshot = try await DesktopCapture.capture(target: id, includeCursor: includeCursor)
-    return Result(image: snapshot.image, application: nil, bundleIdentifier: nil, window: nil,
-      display: displayName(for: id), frame: snapshot.frame, scale: geometry.scale)
+    return Result(image: snapshot.image, frame: snapshot.frame, scale: geometry.scale,
+      kind: .display, name: displayName(for: id),
+      isFrontmost: id == currentDisplay(in: displays, pointer: NSEvent.mouseLocation)?.id)
   }
 
   private static func captureWindow(
     _ id: CGWindowID, expectedPID: pid_t, expectedFrame: CGRect, includeCursor: Bool,
-    content suppliedContent: SCShareableContent? = nil
+    content suppliedContent: SCShareableContent? = nil, requireFrontmost: Bool = false
   ) async throws -> Result {
     try Task.checkCancellation()
     let displays = DesktopCapture.displays()
@@ -279,18 +291,22 @@ enum AgentCapture {
     try DesktopGeometry.validateUnchanged(displays, DesktopCapture.displays())
     // Do not attach stale geometry to an image if the window was closed, moved or reassigned
     // while macOS produced it. The caller can relist; never fall back to another window/screen.
+    let ordered = orderedWindows()
     try validateLiveWindow(id, expectedPID: expectedPID, expectedFrame: expectedFrame,
-      primaryTop: primaryTop)
+      primaryTop: primaryTop, records: ordered)
+    let frontmost = frontmostWindowID(in: ordered,
+      activePID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
+    let isFrontmost = try windowFocus(id: id, frontmost: frontmost, required: requireFrontmost)
     guard image.width > 0, image.height > 0 else { throw AgentCaptureError.captureFailed }
-    return Result(image: image, application: window.owningApplication?.applicationName,
-      bundleIdentifier: window.owningApplication?.bundleIdentifier, window: window.title,
-      display: nil, frame: frame, scale: inferredScale(image, frame: frame))
+    return Result(image: image, frame: frame, scale: inferredScale(image, frame: frame),
+      kind: .window, name: window.title, application: window.owningApplication?.applicationName,
+      bundleIdentifier: window.owningApplication?.bundleIdentifier, isFrontmost: isFrontmost)
   }
 
   private static func validateLiveWindow(_ id: CGWindowID, expectedPID: pid_t,
-    expectedFrame: CGRect, primaryTop: CGFloat) throws
+    expectedFrame: CGRect, primaryTop: CGFloat, records supplied: [[String: Any]]? = nil) throws
   {
-    let records = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]] ?? []
+    let records = supplied ?? (CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]] ?? [])
     guard let record = records.first(where: {
       ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id
     }), let owner = (record[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
@@ -300,6 +316,32 @@ enum AgentCapture {
     try validateWindowIdentity(expectedPID: expectedPID, currentPID: owner,
       expectedFrame: expectedFrame, currentFrame: appKitFrame(quartzFrame, primaryTop: primaryTop),
       isOnScreen: (record[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false)
+  }
+
+  private static func orderedWindows() -> [[String: Any]] {
+    CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+      as? [[String: Any]] ?? []
+  }
+
+  /// If the front window cannot be captured, callers must not silently capture a
+  /// different window below it. Determine focus before filtering for capture eligibility.
+  static func frontmostWindowID(in ordered: [[String: Any]], activePID: pid_t?) -> CGWindowID? {
+    guard let activePID else { return nil }
+    let first = ordered.first {
+      ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == activePID
+        && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+        && (($0[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0
+    }
+    return (first?[kCGWindowNumber as String] as? NSNumber)?.uint32Value
+  }
+
+  static func windowFocus(id: CGWindowID, frontmost: CGWindowID?, required: Bool) throws -> Bool {
+    guard !required || id == frontmost else { throw AgentCaptureError.targetChanged }
+    return id == frontmost
+  }
+
+  static func currentDisplay(in displays: [DisplayGeometry], pointer: CGPoint) -> DisplayGeometry? {
+    displays.first { $0.frame.contains(pointer) }
   }
 
   static func validateWindowIdentity(expectedPID: pid_t, currentPID: pid_t,
